@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { priorClient } from "@/lib/api/client";
-import { isLive } from "@/lib/api/config";
+import { API_BASE, isLive } from "@/lib/api/config";
 import { PriorApiError } from "@/lib/api/errors";
 import { recall } from "@/lib/api/resources";
 import type { ApiRecall } from "@/lib/api/schemas";
@@ -39,7 +39,7 @@ function LivePlayground() {
   const facts = Object.fromEntries(signals.filter(([k]) => k).map(([k, v]) => [k, v.trim() !== "" && !Number.isNaN(Number(v)) ? Number(v) : v]));
   const asOfIso = asOf ? new Date(`${asOf}:00+01:00`).toISOString() : undefined;
   const body = { snapshot: { seen_at: asOfIso ?? "now", facts }, ...(asOfIso ? { as_of: asOfIso } : {}), ...(subject ? { subject_id: subject } : {}) };
-  const curl = `curl -X POST https://prior-api.fly.dev/v1/recall \\\n  -H "Authorization: Bearer $PRIOR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(body)}'`;
+  const curl = `curl -X POST "${API_BASE}/v1/recall" \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(body)}'`;
 
   const run = async () => {
     setState({ kind: "run" });
@@ -164,7 +164,7 @@ function SamplePlayground() {
   const json = JSON.stringify(body, null, 2);
   const code =
     lang === "cURL"
-      ? `curl -X POST https://api.prior.dev/v1/check \\\n  -H "Authorization: Bearer $PRIOR_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${json.replace(/\n/g, "\n  ")}'`
+      ? `curl -X POST "${API_BASE}/v1/check" \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${json.replace(/\n/g, "\n  ")}'`
       : lang === "Python"
         ? `from prior import Prior\nprior = Prior()\n\ndecision = prior.check(**${json})`
         : lang === "TypeScript"

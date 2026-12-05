@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Check-backs" };
 
 export default function CheckBacksPage() {
   return (
-    <ServerScreen keys={[key.cases(""), key.rules("")]}>
+    <ServerScreen keys={[key.checkbacks("pending", ""), key.checkbacks("settled", ""), key.whoami()]}>
       <CheckBacks />
     </ServerScreen>
   );

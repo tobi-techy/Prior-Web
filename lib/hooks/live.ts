@@ -14,7 +14,8 @@ export const SWR_DEFAULTS: SWRConfiguration = {
   shouldRetryOnError: (e: unknown) => !(e instanceof PriorApiError && e.status < 500),
 };
 
-const fetcher = (k: string) => fetchKey(k, priorClient);
+/** The SWR fetcher for any resource key: one key in, one proxied API answer out. */
+export const fetcher = (k: string) => fetchKey(k, priorClient);
 
 /** One live resource by key. Pass null to skip (sample mode, or a panel that is closed). */
 export function useLive<T>(k: string | null, opts?: SWRConfiguration) {

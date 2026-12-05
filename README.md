@@ -27,21 +27,21 @@ pnpm dev                     # http://localhost:3000
 
 ## Environment
 
-| Variable                                    | Default                                           | Meaning                                                                                                           |
-| ------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `PRIOR_API_URL`                             | empty                                             | Base URL of the Prior API. Server-only.                                                                           |
-| `PRIOR_API_KEY`                             | empty                                             | Key the console server sends upstream. Server-only: never in the bundle, HTML or any response.                    |
-| `NEXT_PUBLIC_PRIOR_DATA`                    | `live` when `PRIOR_API_URL` is set, else `sample` | Data mode, fixed at build time.                                                                                   |
-| `PRIOR_API_TIMEOUT_MS`                      | `30000`                                           | Upstream read timeout. Timeouts are not retried; refused connections and 502/503/504 retry twice.                 |
-| `PRIOR_API_POST_TIMEOUT_MS`                 | `15000`                                           | Upstream write timeout (recall, replay, approve, revoke).                                                         |
-| `AUTH_MODE`                                 | `single`                                          | `single` is the pre-auth console (one key, no database). `multi` turns on accounts.                               |
-| `BETTER_AUTH_URL`                           | empty                                             | Public origin of the console. Magic links and OAuth callbacks are built from it. Required when `AUTH_MODE=multi`. |
-| `BETTER_AUTH_SECRET`                        | empty                                             | Signs session cookies and magic-link tokens. 32+ random bytes. Required when `AUTH_MODE=multi`.                   |
-| `BETTER_AUTH_TRUSTED_ORIGINS`               | empty                                             | Extra origins allowed to call `/api/auth`, comma separated.                                                       |
-| `DATABASE_URL`                              | empty                                             | Postgres for users, sessions and the user-to-Prior-account link. Required when `AUTH_MODE=multi`.                 |
-| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | empty                                             | GitHub OAuth app. Without both, the GitHub button is hidden and magic link is the only way in.                    |
-| `RESEND_API_KEY` / `EMAIL_FROM`             | empty / `Prior <sign-in@prior.dev>`               | Magic-link mail through Resend.                                                                                   |
-| `EMAIL_TRANSPORT` / `EMAIL_FILE`            | empty / `.emails.jsonl`                           | `EMAIL_TRANSPORT=file` writes each message to `EMAIL_FILE` for local dev and e2e. Never logs a link.              |
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PRIOR_API_URL` | empty | Base URL of the Prior API. Server-only; `NEXT_PUBLIC_PRIOR_API_URL` is read when this is unset. |
+| `PRIOR_API_KEY` | empty | Key the console server sends upstream. Server-only: never in the bundle, HTML or any response. |
+| `NEXT_PUBLIC_PRIOR_DATA` | `live` when either host URL is set, else `sample` | Data mode, fixed at build time. |
+| `PRIOR_API_TIMEOUT_MS` | `30000` | Upstream read timeout. Timeouts are not retried; refused connections and 502/503/504 retry twice. |
+| `PRIOR_API_POST_TIMEOUT_MS` | `15000` | Upstream write timeout (recall, replay, approve, revoke). |
+| `AUTH_MODE` | `single` | `single` is the pre-auth console (one key, no database). `multi` turns on accounts. |
+| `BETTER_AUTH_URL` | empty | Public origin of the console. Magic links and OAuth callbacks are built from it. Required when `AUTH_MODE=multi`. |
+| `BETTER_AUTH_SECRET` | empty | Signs session cookies and magic-link tokens. 32+ random bytes. Required when `AUTH_MODE=multi`. |
+| `BETTER_AUTH_TRUSTED_ORIGINS` | empty | Extra origins allowed to call `/api/auth`, comma separated. |
+| `DATABASE_URL` | empty | Postgres for users, sessions and the user-to-Prior-account link. Required when `AUTH_MODE=multi`. |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | empty | GitHub OAuth app. Without both, the GitHub button is hidden and magic link is the only way in. |
+| `RESEND_API_KEY` / `EMAIL_FROM` | empty / `Prior <sign-in@prior.dev>` | Magic-link mail through Resend. |
+| `EMAIL_TRANSPORT` / `EMAIL_FILE` | empty / `.emails.jsonl` | `EMAIL_TRANSPORT=file` writes each message to `EMAIL_FILE` for local dev and e2e. Never logs a link. |
 
 In sample mode screens show a dashed **Sample data** chip. In live mode there is no fallback to sample data: no answer means a loading, empty or error state. Screens the API does not serve yet (Adapters, Ask Prior, the Evals model runner, Setup, Settings, auth) carry a **Preview** chip.
 
@@ -84,6 +84,21 @@ curl https://prior-console.<your-subdomain>.workers.dev/api/healthz   # {"status
 Before deploying from your Mac, make sure `.env`, `.env.local` and `.env.production` hold no `PRIOR_API_KEY`: OpenNext copies Next.js `.env` files into the Worker bundle. Keep the key only in `wrangler secret`.
 
 If the key or URL is missing at runtime, the console shows a "not connected to Prior yet" page naming the missing setting, and `/api/healthz` answers 503 `misconfigured`.
+
+### Accounts on Workers (`AUTH_MODE=multi`)
+
+Single mode needs nothing more. To turn on accounts, set `AUTH_MODE=multi` and `BETTER_AUTH_URL` (the Worker's public origin) as vars in `wrangler.jsonc`, and the rest as secrets:
+
+```bash
+pnpm wrangler secret put BETTER_AUTH_SECRET     # openssl rand -base64 32
+pnpm wrangler secret put DATABASE_URL           # or a Hyperdrive binding, see "Accounts and sign-in"
+pnpm wrangler secret put RESEND_API_KEY         # plus EMAIL_FROM as a var
+pnpm wrangler secret put GITHUB_CLIENT_ID       # optional, with GITHUB_CLIENT_SECRET; callback $BETTER_AUTH_URL/api/auth/callback/github
+pnpm wrangler secret put GITHUB_CLIENT_SECRET
+DATABASE_URL=... pnpm db:migrate                # once, from your Mac, before the first sign-in
+```
+
+`postgres` resolves to its Workers build (`cloudflare:sockets`) under `nodejs_compat`; Better Auth, drizzle and Resend use only fetch and Web Crypto.
 
 ### Custom domain (later)
 

@@ -15,7 +15,7 @@ export class PriorApiError extends Error {
   get plain(): string {
     if (this.type === "unauthorized") return "The console's API key was refused. Check PRIOR_API_KEY on the console host.";
     if (this.type === "forbidden_scope") return "The console's API key lacks the scope this screen needs.";
-    if (this.type === "not_configured") return "The console has no Prior API configured. Set PRIOR_API_URL and PRIOR_API_KEY.";
+    if (this.type === "not_configured") return "The console has no Prior API configured. Set PRIOR_API_URL or NEXT_PUBLIC_PRIOR_API_URL, and PRIOR_API_KEY.";
     if (this.type === "upstream_unreachable" || this.type === "upstream_timeout") return "The Prior API is not answering right now.";
     if (this.type === "not_found") return "Nothing here yet.";
     return this.message;
