@@ -24,7 +24,7 @@
   font: 400 15px/1.55 var(--mk-sans); letter-spacing: -0.15px;
   -webkit-font-smoothing: antialiased;
 }
-.mk-root a { color: inherit; text-decoration: none; }
+:where(.mk-root) a { color: inherit; text-decoration: none; }
 .mk-root h1, .mk-root h2, .mk-root h3 { font-family: var(--mk-sans); color: var(--mk-ink); margin: 0; }
 .mk-root p { margin: 0; }
 .mk-mono { font: 500 12px/1.4 var(--mk-mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--mk-subtle); }
