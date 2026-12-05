@@ -81,10 +81,11 @@ pnpm exec playwright install chromium
 PRIOR_REPO=/tmp/PRIOR PRIOR_PYTHON=/tmp/pv/bin/python pnpm test:e2e
 ```
 
-`e2e/tenancy.spec.ts` covers the multi-tenant flow: two people sign up by magic link, each gets an agent of their own, the first key is shown once and never again, and no page or response carries a token. It skips unless both are set:
+`e2e/tenancy.spec.ts` covers the multi-tenant flow: two people sign up by magic link, each gets an agent of their own, the first key is shown once and never again, and no page or response carries a token. It skips unless `PRIOR_TEST_MULTI=1` and both of these are set:
 
 | Variable | Meaning |
 | --- | --- |
+| `PRIOR_TEST_MULTI` | `1` opts the run into the multi-tenant suite; unset, it skips cleanly in single mode |
 | `E2E_MULTI_BASE_URL` | A running `AUTH_MODE=multi` console, built with `PRIOR_SERVICE_KEY` against a prior serve bootstrapped with `PRIOR_BOOTSTRAP_SERVICE_KEY` |
 | `E2E_MAILBOX` | Path to the file the magic-link transport appends one `{"to": "a@b.com", "url": "…"}` line to per mail |
 

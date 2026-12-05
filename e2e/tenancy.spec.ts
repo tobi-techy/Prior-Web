@@ -8,11 +8,13 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
  * Needs an AUTH_MODE=multi console and nothing else: a prior serve bootstrapped with
  * PRIOR_BOOTSTRAP_SERVICE_KEY, a Postgres the console can reach, and a magic-link transport that
  * appends one JSON line {"to": "a@b.com", "url": "https://…/api/auth/magic-link/verify?…"} per mail
- * to E2E_MAILBOX. With either variable missing the file skips, so the single-mode run is unaffected.
+ * to E2E_MAILBOX. PRIOR_TEST_MULTI=1 is the switch: without it the file skips before reading anything,
+ * so the single-mode run never depends on multi-tenant infrastructure.
  */
+const ENABLED = process.env.PRIOR_TEST_MULTI === "1";
 const BASE = (process.env.E2E_MULTI_BASE_URL ?? "").replace(/\/$/, "");
 const MAILBOX = process.env.E2E_MAILBOX ?? "";
-const ready = BASE.length > 0 && MAILBOX.length > 0;
+const ready = ENABLED && BASE.length > 0 && MAILBOX.length > 0;
 
 // Any Prior token, of any kind. It may appear in a page only as the one-time create response.
 const TOKEN = /\bpr_(?:test|live|ses|svc|user|boot)_[0-9a-f]{6,}/;
@@ -77,7 +79,12 @@ async function signUp(page: Page, email: string, agentName: string) {
 }
 
 test.describe("console tenancy", () => {
-  test.skip(!ready, "set E2E_MULTI_BASE_URL and E2E_MAILBOX to run against an AUTH_MODE=multi console");
+  test.skip(
+    !ready,
+    ENABLED
+      ? "set E2E_MULTI_BASE_URL and E2E_MAILBOX to run against an AUTH_MODE=multi console"
+      : "set PRIOR_TEST_MULTI=1 (with E2E_MULTI_BASE_URL and E2E_MAILBOX) to run the multi-tenant suite",
+  );
 
   test("two people, two agents, one key each, and no token on the page", async ({ browser }) => {
     writeFileSync(MAILBOX, "");
