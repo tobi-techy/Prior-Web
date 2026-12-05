@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 
 export type Env = "test" | "live";
+export type PanelKind = "case" | "rule" | "checkback";
 
 interface ConsoleState {
   env: Env;
@@ -19,8 +20,8 @@ interface ConsoleState {
   paletteOpen: boolean;
   setPaletteOpen: (v: boolean) => void;
   /** Open a detail panel from anywhere (search, ⌘K, inbox buttons). */
-  panel: { kind: "case" | "rule"; id: string } | null;
-  openPanel: (kind: "case" | "rule", id: string) => void;
+  panel: { kind: PanelKind; id: string } | null;
+  openPanel: (kind: PanelKind, id: string) => void;
   closePanel: () => void;
 }
 
@@ -36,7 +37,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<ConsoleState["panel"]>(null);
 
   const toggleAsk = useCallback(() => setAskOpen((v) => !v), []);
-  const openPanel = useCallback((kind: "case" | "rule", id: string) => setPanel({ kind, id }), []);
+  const openPanel = useCallback((kind: PanelKind, id: string) => setPanel({ kind, id }), []);
   const closePanel = useCallback(() => setPanel(null), []);
 
   const value = useMemo(

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { ConsoleProvider, useConsole } from "@/lib/state/console-context";
+import { ViewModeProvider } from "@/lib/view-mode";
 import { ApiDrawer } from "./api-drawer";
 import { AskPrior } from "./ask-prior";
 import { CommandPalette } from "./command-palette";
@@ -34,7 +35,9 @@ function Frame({ children }: { children: ReactNode }) {
 export function ConsoleShell({ children }: { children: ReactNode }) {
   return (
     <ConsoleProvider>
-      <Frame>{children}</Frame>
+      <ViewModeProvider>
+        <Frame>{children}</Frame>
+      </ViewModeProvider>
     </ConsoleProvider>
   );
 }

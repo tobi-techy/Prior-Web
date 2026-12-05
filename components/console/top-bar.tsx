@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { Kbd } from "@/components/ui/kbd";
 import { Tabs } from "@/components/ui/tabs";
+import { asOfToDay, dayLabel } from "@/lib/as-of";
 import { AS_OF_PRESETS } from "@/lib/data/agents";
 import { SUBJECT_FILTERS } from "@/lib/data/subjects";
 import { TITLES } from "@/lib/nav";
@@ -18,6 +19,7 @@ export function TopBar() {
   const { env, setEnv, asOf, setAsOf, subject, setSubject, askOpen, toggleAsk, apiOpen, setApiOpen } = useConsole();
   const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
   const preset = AS_OF_PRESETS.find((p) => p.id === asOf);
+  const custom = asOf && !preset ? dayLabel(asOfToDay(asOf), false).replace(" WAT", "") : null;
 
   return (
     <header className="flex h-12 flex-none items-center gap-3 border-b border-ln px-5 max-[640px]:h-auto max-[640px]:min-h-14 max-[640px]:flex-wrap max-[640px]:px-3 max-[640px]:py-1.5">
@@ -39,10 +41,10 @@ export function TopBar() {
         · As of
         <Dropdown
           menuLabel="As of"
-          label={preset?.short ?? "Now"}
+          label={preset?.short ?? custom ?? "Now"}
           value={asOf}
           onChange={setAsOf}
-          options={AS_OF_PRESETS.map((p) => ({ id: p.id, label: p.label }))}
+          options={[...AS_OF_PRESETS.map((p) => ({ id: p.id, label: p.label })), ...(custom ? [{ id: asOf, label: `${custom} WAT` }] : [])]}
         />
         ·
         <Dropdown
@@ -83,10 +85,11 @@ export function TopBar() {
 export function AsOfBar() {
   const { asOf, setAsOf } = useConsole();
   const preset = AS_OF_PRESETS.find((p) => p.id === asOf);
-  if (!asOf || !preset) return null;
+  if (!asOf) return null;
+  const banner = preset?.banner ?? `Viewing as of ${dayLabel(asOfToDay(asOf))}. Later cases, outcomes and rule versions are hidden.`;
   return (
     <div role="status" className="relative flex min-h-7 flex-none items-center gap-3 border-b border-ln bg-raise py-1 pr-[140px] pl-5 text-xs leading-4 text-ink [[data-theme=light]_&]:bg-ink [[data-theme=light]_&]:text-on-ink">
-      <span>{preset.banner}</span>
+      <span>{banner}</span>
       <button type="button" className="ml-auto whitespace-nowrap underline underline-offset-2" onClick={() => setAsOf("")}>
         Back to now
       </button>
