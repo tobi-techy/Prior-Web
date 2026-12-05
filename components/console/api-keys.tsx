@@ -18,7 +18,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { SCOPES } from "@/lib/data/keys";
 import { relMinutes } from "@/lib/format";
-import { useKeys } from "@/lib/hooks/data";
+import { useAgentName, useKeys } from "@/lib/hooks/data";
 import type { ApiKey } from "@/lib/types";
 import { useDismiss } from "./use-dismiss";
 
@@ -67,6 +67,7 @@ export function ApiKeys() {
 }
 
 function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) {
+  const agentName = useAgentName();
   const { mutate } = useSWRConfig();
   // Sample mode keeps edits in local state; live mode always renders the API's list.
   const [local, setLocal] = useState<ApiKey[]>(data);
@@ -198,7 +199,7 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
         </Table>
       </div>
 
-      <SlideOver open={open} onClose={close} width="narrow" title={created ? `Key created: ${created.row.name}` : "Create an API key"} meta={<span className="text-sub">{created ? "Shown once. Copy it now." : "For Launch scout."}</span>}>
+      <SlideOver open={open} onClose={close} width="narrow" title={created ? `Key created: ${created.row.name}` : "Create an API key"} meta={<span className="text-sub">{created ? "Shown once. Copy it now." : `For ${agentName}.`}</span>}>
         {created ? (
           <div className="flex flex-col gap-5">
             <div className="flex flex-col gap-1.5">

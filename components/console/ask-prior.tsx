@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/icon";
 import { PreviewChip } from "@/components/ui/chip";
 import { isLive } from "@/lib/api/config";
 import { AS_OF_PRESETS } from "@/lib/data/agents";
+import { useAgentName } from "@/lib/hooks/data";
 import { useConsole } from "@/lib/state/console-context";
 import { Timeline } from "./timeline";
 
@@ -104,6 +105,7 @@ function Row({ id, v, max }: { id: string; v: number; max: number }) {
 
 /** Ask Prior side chat (⌘J). Answers cite the cases and rules they used. */
 export function AskPrior() {
+  const agentName = useAgentName();
   const { askOpen, setAskOpen, toggleAsk, asOf, openPanel } = useConsole();
   const [thread, setThread] = useState<{ q: string; k?: QKey }[]>([]);
   const [saved, setSaved] = useState(false);
@@ -147,7 +149,7 @@ export function AskPrior() {
       <div className="flex h-12 flex-none items-center gap-2 border-b border-ln pr-3 pl-4">
         <Icon name="sparkle" className="text-d1" />
         <span className="min-w-0 truncate font-medium text-ink">
-          Ask Prior {isLive ? <PreviewChip note="Ask Prior has no backend yet. Answers here are illustrative." /> : <span className="font-normal text-sub">· Launch scout</span>}
+          Ask Prior {isLive ? <PreviewChip note="Ask Prior has no backend yet. Answers here are illustrative." /> : <span className="font-normal text-sub">· {agentName}</span>}
         </span>
         <span className="pill ml-auto">As of {asOfLabel}</span>
         <button type="button" className="more" aria-label="Close Ask Prior" title="Close · ⌘J" onClick={() => setAskOpen(false)}>
@@ -157,7 +159,7 @@ export function AskPrior() {
       <div ref={bodyRef} aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-4 py-5">
         {thread.length === 0 ? (
           <div>
-            <p className="h mb-0.5">Ask about Launch scout</p>
+            <p className="h mb-0.5">Ask about {agentName}</p>
             <p className="text-sub">Answers cite the cases and rules they used.</p>
           </div>
         ) : null}
