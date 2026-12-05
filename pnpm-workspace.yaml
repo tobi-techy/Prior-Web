@@ -1,9 +1,14 @@
-# drizzle-kit and vitest pull esbuild in; its install script only verifies the shipped binary.
-# `allowBuilds` is read by pnpm 11+, `onlyBuiltDependencies` by pnpm 10 (what CI pins).
+# Packages allowed to run install scripts: workerd (local Workers runtime for wrangler), esbuild
+# (drizzle-kit, vitest, wrangler), sharp. Their install scripts only fetch or verify shipped binaries.
+# allowBuilds is read by pnpm 11+, onlyBuiltDependencies by pnpm 10 (CI).
 allowBuilds:
   esbuild: true
+  sharp: true
+  workerd: true
 onlyBuiltDependencies:
   - esbuild
+  - sharp
+  - workerd
 
 # resend 6.42.0 was published inside the minimum release age window when it was added.
 minimumReleaseAgeExclude:
