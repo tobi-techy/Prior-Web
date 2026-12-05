@@ -147,7 +147,7 @@ export function CreateAgent() {
               <div className="au-mode">
                 <div className="au-tabs" role="radiogroup" aria-labelledby="mode-label">
                   {(["test", "live"] as const).map((m) => (
-                    <button key={m} className="au-tab" type="button" role="radio" aria-checked={mode === m} aria-selected={mode === m} onClick={() => setMode(m)}>
+                    <button key={m} className="au-tab" type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}>
                       {m === "live" ? <span className="au-livedot" aria-hidden="true" /> : null}
                       {m === "test" ? "Test" : "Live"}
                     </button>

@@ -6,7 +6,7 @@ export function Notebook() {
       <div className="mk-wrap">
         <div className="mk-head mk-reveal">
           <p className="mk-mono">The notebook</p>
-          <h2>Your agent's trading journal</h2>
+          <h2>Your agent&apos;s trading journal</h2>
           <p className="mk-lead">Every decision, the rule behind it, and what happened after.</p>
         </div>
         <div className="mk-frame mk-reveal" tabIndex={0} aria-label="The prior notebook, decisions view">

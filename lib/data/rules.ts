@@ -63,3 +63,20 @@ export const RULES: Rule[] = [
 
 export const PLAYBOOK_COUNT = 4;
 export const RULE_COUNT = 12;
+
+/** Evidence behind R-14: the settled cases that support it, and the runners it skipped. */
+export const R14_EVIDENCE = {
+  support: [
+    { coin: "moodeng", token: "MOODENG", decision: "Buy", outcome: "Loss", tone: "loss", excess: "−15%", settled: "3 Dec", caseId: "case_8f3a21", note: "R-14 did not fire" },
+    { coin: "popcat", token: "POPCAT", decision: "Skip", outcome: "Dump avoided", tone: "win", excess: "−41%", settled: "2 Dec", caseId: "case_7b2e90" },
+    { coin: "fartcoin", token: "FARTCOIN", decision: "Skip", outcome: "Dump avoided", tone: "win", excess: "−28%", settled: "1 Dec", caseId: "case_6d41c3" },
+    { coin: "bonk", token: "BONK", decision: "Skip", outcome: "Dump avoided", tone: "win", excess: "−19%", settled: "30 Nov", caseId: "case_5a90f2" },
+    { coin: "mew", token: "MEW", decision: "Skip", outcome: "Dump avoided", tone: "win", excess: "−33%", settled: "29 Nov", caseId: "case_4e17b8" },
+    { coin: "goat", token: "GOAT", decision: "Skip", outcome: "Dump avoided", tone: "win", excess: "−22%", settled: "27 Nov", caseId: "case_3c82d5" },
+  ],
+  counter: [
+    { coin: "wif", token: "WIF", decision: "Skip", outcome: "Runner missed", tone: "miss", excess: "+62%", settled: "1 Dec" },
+    { coin: "pnut", token: "PNUT", decision: "Skip", outcome: "Runner missed", tone: "miss", excess: "+24%", settled: "28 Nov" },
+    { coin: "bome", token: "BOME", decision: "Skip", outcome: "Runner missed", tone: "miss", excess: "+18%", settled: "26 Nov" },
+  ],
+} as const;

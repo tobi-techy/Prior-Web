@@ -28,10 +28,10 @@ export function Footer() {
               <p className="mk-mono">Company</p>
               <ul>
                 <li>
-                  <a href="/#top">About</a>
+                  <a href="#top">About</a>
                 </li>
                 <li>
-                  <a href="/#top">Writing</a>
+                  <a href="#top">Writing</a>
                 </li>
                 <li>
                   <a href="https://github.com/tobi-techy/Prior-Web" target="_blank" rel="noopener noreferrer">

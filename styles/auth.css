@@ -51,7 +51,7 @@
   font: 500 11px/1 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--ink); }
 .au-tab + .au-tab { border-left: 1px solid var(--border); }
 .au-tab .count { color: var(--subtle); }
-.au-tab[aria-selected="true"] { background: var(--ink); color: #fff; }
+.au-tab[aria-selected="true"], .au-tab[aria-checked="true"] { background: var(--ink); color: #fff; }
 
 /* Badges: 24px, square, a square status mark before the label */
 .au-badge { height: 24px; padding: 0 8px; border-radius: var(--r-badge); display: inline-flex; align-items: center; gap: 6px;

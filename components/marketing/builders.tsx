@@ -7,7 +7,7 @@ export function Builders() {
       <div className="mk-wrap mk-dev">
         <div className="mk-head mk-reveal">
           <p className="mk-mono">For builders</p>
-          <h2>Import it. Don't rebuild your agent.</h2>
+          <h2>Import it. Don&apos;t rebuild your agent.</h2>
           <p className="mk-lead">
             Use Prior as a library or an MCP server. Your agent calls decide, and Prior handles time, versions
             and the trace.

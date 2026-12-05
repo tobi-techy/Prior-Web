@@ -10,13 +10,13 @@ export function Problem() {
           <div>
             <p className="mk-mono">001</p>
             <p>
-              <strong>They forget.</strong> Yesterday's rug teaches nothing tomorrow.
+              <strong>They forget.</strong> Yesterday&apos;s rug teaches nothing tomorrow.
             </p>
           </div>
           <div>
             <p className="mk-mono">002</p>
             <p>
-              <strong>They can't explain.</strong> A bad trade leaves no reason to fix.
+              <strong>They can&apos;t explain.</strong> A bad trade leaves no reason to fix.
             </p>
           </div>
           <div>

@@ -458,7 +458,7 @@ export function HeroDashboard() {
             <span>Key created</span>
             <span>×</span>
           </div>
-          <p className="mk-dkey__lead">Copy it now. You won't see it again.</p>
+          <p className="mk-dkey__lead">Copy it now. You won&apos;t see it again.</p>
           <div className="mk-dkey__field">
             <code>pr_live_8f3a2c9e…c21d</code>
             <span className="mk-dsave">Copy</span>

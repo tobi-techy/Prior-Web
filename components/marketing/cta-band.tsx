@@ -7,7 +7,7 @@ export function CtaBand() {
       <div className="mk-band">
         <img src="/img/prior-band-art.jpg" alt="A stippled meadow at sunrise under a quiet sky" />
         <div className="mk-ctacard">
-          <h2>Give your agent a trader's memory.</h2>
+          <h2>Give your agent a trader&apos;s memory.</h2>
           <div className="mk-actions">
             <a className="mk-btn mk-btn--ink" href="/sign-up">
               Start building for free →

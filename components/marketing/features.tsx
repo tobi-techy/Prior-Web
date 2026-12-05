@@ -5,7 +5,7 @@ export function Features() {
       <div className="mk-wrap">
         <div className="mk-head mk-reveal">
           <p className="mk-mono">What Prior gives your agent</p>
-          <h2>A trader's memory, built for agents.</h2>
+          <h2>A trader&apos;s memory, built for agents.</h2>
         </div>
         <div className="mk-bento">
           <article className="mk-bcard mk-bcard--lg mk-reveal">
@@ -34,11 +34,11 @@ export function Features() {
                 </div>
               </div>
             </div>
-            <h3>Memory that learns like a trader's journal</h3>
+            <h3>Memory that learns like a trader&apos;s journal</h3>
             <p>
               <span>Every trade becomes a note, and repeated lessons become versioned rules.</span>{" "}
               <span>
-                Old rules are replaced, never deleted, so you can see how the agent's thinking changed.
+                Old rules are replaced, never deleted, so you can see how the agent&apos;s thinking changed.
               </span>
             </p>
           </article>
@@ -163,7 +163,7 @@ export function Features() {
               <img src="/img/bento-meadow.jpg" alt="" />
               <div className="mk-ui mk-codepane" aria-label="Reading the notebook as of a moment in time">
                 <p>
-                  notebook.as_of(<span className="s">"2026-11-29T12:40Z"</span>)
+                  notebook.as_of(<span className="s">&quot;2026-11-29T12:40Z&quot;</span>)
                 </p>
                 <p>→ 38 rules, 1,204 notes, nothing from after this moment</p>
               </div>
@@ -171,7 +171,7 @@ export function Features() {
             <h3>It only knows what it knew</h3>
             <p>
               <span>Every note is stamped with when it was seen and when it settled.</span>{" "}
-              <span>Backtests can't peek at the future, so your results are real.</span>
+              <span>Backtests can&apos;t peek at the future, so your results are real.</span>
             </p>
           </article>
 
