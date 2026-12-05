@@ -452,7 +452,7 @@ export function MemoryGraph({ onOpen }: { onOpen: (kind: "rule" | "case", id: st
                       <circle cx={p.x} cy={p.y} r={r} fill={f} stroke={stroke} strokeWidth={1.25} strokeDasharray={n.state === "paused" ? "3 2" : undefined} />
                     )}
                     {showLabel ? (
-                      <text x={p.x + r + 6} y={p.y} dy="0.35em" fill={n.type === "case" ? "var(--sub)" : "var(--ink)"} style={{ font: `500 ${n.type === "case" ? 11 : 12}px var(--font-mono)` }}>
+                      <text x={p.x + r + 6} y={p.y} dy="0.35em" fill={n.type === "case" ? "var(--sub)" : "var(--ink)"} stroke="var(--bg)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round" style={{ font: `500 ${n.type === "case" ? 11 : 12}px var(--font-mono)` }}>
                         {labelFor(n, day)}
                       </text>
                     ) : null}
