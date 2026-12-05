@@ -6,6 +6,7 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
 import { schema } from "@/db/schema";
 import { database, databaseUrl } from "@/db";
+import { requestScope } from "@/lib/api/server/runtime";
 import {
   COOKIE_PREFIX,
   MAGIC_LINKS_PER_IP_PER_HOUR,
@@ -121,15 +122,18 @@ export function createAuth(deps: AuthDeps) {
   });
 }
 
-let instance: { key: string; auth: Auth } | undefined;
+let instance: { key: string; scope: object | undefined; auth: Auth } | undefined;
 
 /**
  * The console's Better Auth instance, built on first use so a single-mode build needs no database.
  * The key is the configuration it was built from: on Workers each isolate meets the environment per
- * request, and a cached instance must not outlive a change to it.
+ * request, and a cached instance must not outlive a change to it. The instance holds the database
+ * client it was built with, so on Workers it is also scoped to the request that created it.
  */
 export function getAuth(): Auth {
+  const scope = requestScope();
   const key = [process.env.BETTER_AUTH_SECRET, process.env.BETTER_AUTH_URL, databaseUrl()].join("|");
-  if (instance?.key !== key) instance = { key, auth: createAuth({ database: database() }) };
+  if (instance?.key !== key || instance.scope !== scope)
+    instance = { key, scope, auth: createAuth({ database: database() }) };
   return instance.auth;
 }

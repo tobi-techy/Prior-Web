@@ -8,7 +8,7 @@ import { isMultiAuth } from "@/lib/auth/mode";
 import { requireConsoleAccess } from "@/lib/auth/session";
 import { ConfigError } from "@/components/console/config-error";
 import { isLive } from "@/lib/api/config";
-import { envProblems } from "@/lib/api/server/env";
+import { authProblems, reportProblemsOnce, settingsProblems } from "@/lib/api/server/env";
 
 export const metadata: Metadata = {
   title: { default: "Console", template: "%s · Prior console" },
@@ -25,7 +25,8 @@ export const dynamic = "force-dynamic";
  */
 export default async function ConsoleLayout({ children }: { children: React.ReactNode }) {
   // Checked per request: on Workers the settings only exist inside a request.
-  const problems = isLive ? envProblems() : [];
+  const problems = isLive ? settingsProblems() : authProblems();
+  reportProblemsOnce(problems);
   if (problems.length) return <ConfigError problems={problems} />;
   const session = await requireConsoleAccess();
   const guestSession = session === null && isMultiAuth() ? await readGuest() : null;
