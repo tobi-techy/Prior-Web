@@ -56,7 +56,9 @@ test.afterAll(() => {
 });
 
 test("overview shows the API's metrics and replay health", async ({ page }) => {
-  const w = await open(page, "overview", (p) => p.getByText(`${s.truth.replay.passed} of ${s.truth.replay.total} replays pass`));
+  // The replay check reads "No replays yet" until the store has one, so a fresh store has no count to show.
+  const replay = s.truth.replay.total > 0 ? `${s.truth.replay.passed} of ${s.truth.replay.total} replays pass` : "No replays yet";
+  const w = await open(page, "overview", (p) => p.getByText(replay));
   await expect(page.getByText(String(s.truth.tradesTaken), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("cell", { name: symbols() }).first()).toBeVisible();
   await expectClean(page, w);
