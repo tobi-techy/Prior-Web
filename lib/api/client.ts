@@ -12,6 +12,9 @@ export const priorClient: Transport = async (path, init) => {
     headers: init?.body !== undefined ? { "Content-Type": "application/json", Accept: "application/json" } : { Accept: "application/json" },
     body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
     signal: init?.signal,
+    // The proxy answers with a short max-age; the console always asks it again, so a write's own refresh
+    // is not served from the browser cache.
+    cache: "no-store",
   });
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) throw errorFrom(res.status, body);

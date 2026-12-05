@@ -7,6 +7,9 @@ export const ProvisionSessionKeySchema = z.object({
   expires_at: z.string(),
 });
 
+/** POST /v1/provision/guest-sandbox, 201. A fresh agent cloned from the demo one, plus its key. */
+export const ProvisionGuestSandboxSchema = ProvisionSessionKeySchema.extend({ agent_id: z.string().min(1) });
+
 /** POST /v1/provision/accounts, 200 (idempotent upsert on external_id). */
 export const ProvisionAccountSchema = z.object({
   id: z.string(),
@@ -26,5 +29,6 @@ export const ProvisionAgentSchema = z.object({
 export const ProvisionAgentPageSchema = z.object({ items: z.array(ProvisionAgentSchema) });
 
 export type ProvisionSessionKey = z.infer<typeof ProvisionSessionKeySchema>;
+export type ProvisionGuestSandbox = z.infer<typeof ProvisionGuestSandboxSchema>;
 export type ProvisionAccount = z.infer<typeof ProvisionAccountSchema>;
 export type ProvisionAgent = z.infer<typeof ProvisionAgentSchema>;

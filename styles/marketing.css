@@ -89,6 +89,7 @@
 }
 .mk-sub { max-width: 640px; color: var(--mk-text); font-size: 14.5px; line-height: 1.6; }
 .mk-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 28px; }
+.mk-guest { margin-top: 10px; }
 
 /* hero dashboard */
 .mk-dash {

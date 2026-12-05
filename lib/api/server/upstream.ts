@@ -1,7 +1,6 @@
 import "server-only";
-import { errorFrom, PriorApiError } from "../errors";
+import { PriorApiError } from "../errors";
 import { policyFor } from "../proxy/policy";
-import type { Transport } from "../transport";
 import { cached, invalidate, type Entry } from "./cache";
 
 /**
@@ -105,14 +104,3 @@ export async function call(path: string, init: CallOptions = {}): Promise<Entry>
   // A shared read is not tied to one viewer's request, so their abort does not cancel it for others.
   return cached(scope, path, freshMs, async () => toEntry(await upstream(path, freshMs > 0 ? { ...init, signal: undefined } : init)));
 }
-
-/** Server transport for React Server Components: same contract as the browser one, no proxy hop. */
-export const serverTransport: Transport = async (path, init) => {
-  const entry = await call(path, { method: init?.method, body: init?.body !== undefined ? JSON.stringify(init.body) : undefined, signal: init?.signal });
-  let body: unknown = null;
-  try {
-    body = JSON.parse(entry.body);
-  } catch {}
-  if (entry.status >= 300) throw errorFrom(entry.status, body);
-  return body;
-};

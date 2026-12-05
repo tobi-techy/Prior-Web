@@ -1,8 +1,9 @@
 import "server-only";
+import { readGuest } from "@/lib/auth/guest";
 import { isMultiAuth } from "@/lib/auth/mode";
 import { getSession } from "@/lib/auth/session";
 import { PriorApiError } from "../errors";
-import { getSessionKey } from "./session-keys";
+import { getGuestSandbox, getSessionKey } from "./session-keys";
 
 /**
  * Who a Prior call is made for.
@@ -10,10 +11,14 @@ import { getSessionKey } from "./session-keys";
  * single: local dev and e2e. One server key serves every request (AUTH_MODE=single).
  * multi:  production. The cookie session names the user, user_tenant names their account and active
  *         agent, and the call goes out with that agent's short-lived session key.
+ * guest:  a demo visitor with a signed guest cookie and no account. The call goes out with the key of
+ *         that guest's own sandbox agent, so their writes stay off the demo agent and off everyone
+ *         else's sandbox.
  */
 export type Access =
   | { mode: "single"; token: string; scope: "" }
-  | { mode: "multi"; token: string; scope: string; userId: string; accountId: string; agentId: string };
+  | { mode: "multi"; token: string; scope: string; userId: string; accountId: string; agentId: string }
+  | { mode: "guest"; token: string; scope: string; guestId: string; agentId: string };
 
 const configured = (value: string | undefined) => (value ?? "").trim().length > 0;
 
@@ -26,7 +31,12 @@ export async function resolveAccess(): Promise<Access> {
   }
 
   const session = await getSession();
-  if (!session?.user) throw new PriorApiError(401, "unauthorized", "Sign in to use the console");
+  if (!session?.user) {
+    const guest = await readGuest();
+    if (!guest) throw new PriorApiError(401, "unauthorized", "Sign in to use the console");
+    const sandbox = await getGuestSandbox(guest.id);
+    return { mode: "guest", token: sandbox.token, scope: sandbox.agentId, guestId: guest.id, agentId: sandbox.agentId };
+  }
   const { readTenant } = await import("./tenant");
   const tenant = await readTenant(session.user.id);
   if (!tenant?.accountId || !tenant.activeAgentId) {

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 import { Gate } from "@/components/data/screen-state";
@@ -17,6 +18,7 @@ import { Table } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { SCOPES } from "@/lib/data/keys";
+import { useGuest } from "@/lib/state/guest-context";
 import { relMinutes } from "@/lib/format";
 import { useKeys } from "@/lib/hooks/data";
 import type { ApiKey } from "@/lib/types";
@@ -67,6 +69,7 @@ export function ApiKeys() {
 }
 
 function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) {
+  const guest = useGuest();
   const { mutate } = useSWRConfig();
   // Sample mode keeps edits in local state; live mode always renders the API's list.
   const [local, setLocal] = useState<ApiKey[]>(data);
@@ -128,10 +131,27 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
           {keys.length} keys, {active.length} active. Last used {isLive ? (lastDay ?? "never") : relMinutes(last)}.
         </p>
         <SampleChip show={isSample} />
-        <button type="button" className="btn btn-ink ml-auto" onClick={() => setOpen(true)}>
+        <button
+          type="button"
+          className="btn btn-ink ml-auto"
+          disabled={guest}
+          title={guest ? "Sign in to do this" : undefined}
+          onClick={() => setOpen(true)}
+        >
           Create key
         </button>
       </div>
+      {guest ? (
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-[10px] border border-ln bg-hover px-3 py-2.5">
+          <p className="min-w-0 text-sub">
+            <b className="font-medium text-ink">These keys belong to the demo agent.</b> Sign in to create your own key for your own
+            agent.
+          </p>
+          <Link className="btn ml-auto" href="/sign-in">
+            Sign in
+          </Link>
+        </div>
+      ) : null}
       {err && !open ? (
         <p role="alert" className="mb-3 text-loss">
           {err}
@@ -186,7 +206,7 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
                     <b className="block leading-[18px] font-medium text-ink">{k.createdBy ?? "—"}</b>
                     <small className="block text-xs leading-4 text-sub">{k.revoked ? `Revoked ${k.revoked}` : `Created ${k.created}`}</small>
                   </td>
-                  <td>{k.revoked ? null : <KeyMenu k={k} onRevoke={() => void revoke(k)} />}</td>
+                  <td>{k.revoked || guest ? null : <KeyMenu k={k} onRevoke={() => void revoke(k)} />}</td>
                 </tr>
               );
             })}

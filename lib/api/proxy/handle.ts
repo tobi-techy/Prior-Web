@@ -1,9 +1,9 @@
 import "server-only";
 import { PriorApiError } from "../errors";
 import { resolveAccess, type Access } from "../server/access";
-import { forgetSessionKey, getSessionKey } from "../server/session-keys";
+import { forgetGuestSandbox, forgetSessionKey, getGuestSandbox, getSessionKey } from "../server/session-keys";
 import { call, type CallOptions } from "../server/upstream";
-import { policyFor } from "./policy";
+import { guestAllows, policyFor } from "./policy";
 
 const MAX_BODY = 64 * 1024;
 
@@ -11,12 +11,19 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
 /**
- * One call upstream with the caller's token, scoped to their agent's cache. A 401 means the session
- * key was refused: forget it, mint one fresh key and retry once. A second 401 is passed through.
+ * One call upstream with the caller's token, scoped to their agent's cache. A 401 means the key was
+ * refused (spent, or its sandbox reaped): forget it, get one fresh and retry once. A second 401 is
+ * passed through.
  */
 async function forward(path: string, init: CallOptions, access: Access) {
   const res = await call(path, init);
-  if (res.status !== 401 || access.mode !== "multi") return res;
+  if (res.status !== 401) return res;
+  if (access.mode === "guest") {
+    forgetGuestSandbox(access.guestId);
+    const sandbox = await getGuestSandbox(access.guestId);
+    return call(path, { ...init, token: sandbox.token, scope: sandbox.agentId });
+  }
+  if (access.mode !== "multi") return res;
   forgetSessionKey(access.userId, access.agentId);
   const key = await getSessionKey({ userId: access.userId, accountId: access.accountId, agentId: access.agentId });
   return call(path, { ...init, token: key.token });
@@ -24,7 +31,8 @@ async function forward(path: string, init: CallOptions, access: Access) {
 
 /**
  * Forwards one browser call to the Prior API with the caller's own authority.
- * Signed out answers 401 JSON without reaching the API; mid-onboarding answers 409 JSON.
+ * Signed out answers 401 JSON without reaching the API; mid-onboarding answers 409 JSON; a guest
+ * asking for anything beyond reads, recall and the rule gate answers 403 without reaching the API.
  * Passes the query string and the upstream status and JSON body through; adds Cache-Control per path.
  * Never forwards browser headers (cookies, Authorization) upstream, and never echoes upstream headers back.
  */
@@ -40,6 +48,10 @@ export async function proxy(req: Request, segments: string[]): Promise<Response>
   } catch (e) {
     if (e instanceof PriorApiError) return json(e.status, { error: { type: e.type, message: e.message } });
     throw e;
+  }
+
+  if (access.mode === "guest" && !guestAllows(method, path)) {
+    return json(403, { error: { type: "guest_read_only", message: "Sign in to change this on your own agent" } });
   }
 
   let body: string | undefined;

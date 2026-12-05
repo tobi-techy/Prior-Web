@@ -120,4 +120,60 @@ describe("session keys", () => {
     const { getSessionKey } = await load();
     await expect(getSessionKey(q)).rejects.toSatisfy((e: { message: string }) => !e.message.includes("pr_"));
   });
+
+  describe("guest sandboxes", () => {
+    const guest = (ttlSeconds = 3600) => {
+      minted += 1;
+      return new Response(
+        JSON.stringify({ token: `pr_ses_${minted}`, key_id: `key_${minted}`, expires_at: new Date(Date.now() + ttlSeconds * 1000).toISOString(), agent_id: `guest_${minted}` }),
+        { status: 201, headers: { "content-type": "application/json" } },
+      );
+    };
+
+    it("clones one sandbox per guest and keeps its agent id", async () => {
+      mockUpstream(() => guest());
+      const { getGuestSandbox } = await load();
+      const first = await getGuestSandbox("gst_1");
+      const again = await getGuestSandbox("gst_1");
+      expect(first.agentId).toBe("guest_1");
+      expect(again.token).toBe(first.token);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.url).toBe(`${API}/v1/provision/guest-sandbox`);
+      expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ ttl_seconds: 3600 });
+    });
+
+    it("clones a fresh sandbox once the first is nearly spent", async () => {
+      mockUpstream(() => guest());
+      const { getGuestSandbox } = await load();
+      await getGuestSandbox("gst_1");
+      vi.setSystemTime(new Date(Date.now() + 49 * 60_000));
+      const later = await getGuestSandbox("gst_1");
+      expect(later.agentId).toBe("guest_2");
+      expect(calls).toHaveLength(2);
+    });
+
+    it("clones per guest, never across guests", async () => {
+      mockUpstream(() => guest());
+      const { getGuestSandbox, _guestSandboxCount } = await load();
+      await getGuestSandbox("gst_1");
+      await getGuestSandbox("gst_2");
+      expect(_guestSandboxCount()).toBe(2);
+      expect(calls).toHaveLength(2);
+    });
+
+    it("forgets a sandbox that was refused, so the next call clones another", async () => {
+      mockUpstream(() => guest());
+      const { getGuestSandbox, forgetGuestSandbox } = await load();
+      await getGuestSandbox("gst_1");
+      forgetGuestSandbox("gst_1");
+      const fresh = await getGuestSandbox("gst_1");
+      expect(fresh.token).toBe("pr_ses_2");
+    });
+
+    it("refuses a sandbox body with no agent id", async () => {
+      mockUpstream(() => new Response(JSON.stringify({ token: "pr_ses_1", key_id: "key_1", expires_at: new Date(Date.now() + 3600_000).toISOString() }), { status: 201 }));
+      const { getGuestSandbox } = await load();
+      await expect(getGuestSandbox("gst_1")).rejects.toMatchObject({ status: 502, type: "bad_body" });
+    });
+  });
 });

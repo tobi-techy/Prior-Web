@@ -13,6 +13,7 @@ import { authClient } from "@/lib/auth/client";
 import { AGENTS } from "@/lib/data/agents";
 import { DEV_NAV, NAV, type NavItem } from "@/lib/nav";
 import { useConsole } from "@/lib/state/console-context";
+import { useGuest } from "@/lib/state/guest-context";
 import { useThemeMode } from "./theme-toggle";
 import { useDismiss } from "./use-dismiss";
 
@@ -179,12 +180,13 @@ function AgentSwitcher({ agents, activeAgentId }: { agents: SidebarAgent[]; acti
 /** Name, email and Sign out. Signing out revokes this user's session keys before the cookie is dropped. */
 function AccountMenu({ user }: { user: SidebarUser | null }) {
   const router = useRouter();
+  const guest = useGuest();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
-  const name = user?.name || user?.email || "Tobiloba Omotade";
+  const name = user?.name || user?.email || (guest ? "Guest" : "Tobiloba Omotade");
   const initial = (name.trim()[0] ?? "T").toUpperCase();
 
   const signOut = async () => {

@@ -1,6 +1,6 @@
 import "server-only";
 import { PriorApiError } from "../errors";
-import { ProvisionSessionKeySchema } from "../schemas/provision";
+import { ProvisionGuestSandboxSchema, ProvisionSessionKeySchema } from "../schemas/provision";
 
 /**
  * Short-lived Prior session keys, one per (user, agent), minted with the console's provision-scoped
@@ -8,6 +8,9 @@ import { ProvisionSessionKeySchema } from "../schemas/provision";
  *
  * A cached key is reused until less than 20 percent of its life is left, then reminted. Concurrent
  * requests for the same pair share one mint. Sign-out revokes the keys it can still see.
+ *
+ * A guest gets a sandbox instead of a borrowed key: the API clones the demo agent for this guest and
+ * mints a key for the clone, so one guest's approvals never reach another guest or the demo agent.
  */
 export interface SessionKey {
   token: string;
@@ -17,6 +20,8 @@ export interface SessionKey {
 }
 
 const TTL_SECONDS = 900;
+/** The API closes a guest sandbox an hour after it is created, so the key is asked to match. */
+const GUEST_TTL_SECONDS = 3600;
 const REFRESH_BELOW = 0.2;
 const MAX_ENTRIES = 500;
 const MINT_TIMEOUT_MS = 10_000;
@@ -39,7 +44,7 @@ function remember(key: string, entry: Entry) {
 }
 
 /** A key is reusable until the last fifth of its life. */
-function reusable(entry: Entry | undefined, now: number): entry is Entry {
+function reusable<T extends { expiresAt: number; ttlMs: number }>(entry: T | undefined, now: number): entry is T {
   return !!entry && now < entry.expiresAt - entry.ttlMs * REFRESH_BELOW;
 }
 
@@ -50,15 +55,15 @@ function provisionTarget(): { url: string; key: string } {
   return { url, key };
 }
 
-async function mint(accountId: string, agentId: string): Promise<Entry> {
+async function provision(path: string, body: unknown): Promise<{ raw: unknown; mintedAt: number }> {
   const { url, key } = provisionTarget();
   const mintedAt = Date.now();
   let res: Response;
   try {
-    res = await fetch(`${url}/v1/provision/session-keys`, {
+    res = await fetch(`${url}${path}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ account_id: accountId, agent_id: agentId, ttl_seconds: TTL_SECONDS }),
+      body: JSON.stringify(body),
       cache: "no-store",
       signal: AbortSignal.timeout(MINT_TIMEOUT_MS),
     });
@@ -66,11 +71,20 @@ async function mint(accountId: string, agentId: string): Promise<Entry> {
     throw new PriorApiError(502, "upstream_unreachable", "Prior API is unreachable");
   }
   if (!res.ok) throw new PriorApiError(res.status, "session_key_refused", "the Prior API did not mint a session key");
-  const parsed = ProvisionSessionKeySchema.safeParse(await res.json().catch(() => null));
-  if (!parsed.success) throw new PriorApiError(502, "bad_body", "the Prior API answered with an unexpected session key");
-  const expiresAt = Date.parse(parsed.data.expires_at);
+  return { raw: await res.json().catch(() => null), mintedAt };
+}
+
+function entryOf(parsed: { token: string; key_id: string; expires_at: string }, mintedAt: number): Entry {
+  const expiresAt = Date.parse(parsed.expires_at);
   if (!Number.isFinite(expiresAt) || expiresAt <= mintedAt) throw new PriorApiError(502, "bad_body", "the Prior API minted a session key that is already expired");
-  return { token: parsed.data.token, keyId: parsed.data.key_id, expiresAt, ttlMs: expiresAt - mintedAt };
+  return { token: parsed.token, keyId: parsed.key_id, expiresAt, ttlMs: expiresAt - mintedAt };
+}
+
+async function mint(accountId: string, agentId: string): Promise<Entry> {
+  const { raw, mintedAt } = await provision("/v1/provision/session-keys", { account_id: accountId, agent_id: agentId, ttl_seconds: TTL_SECONDS });
+  const parsed = ProvisionSessionKeySchema.safeParse(raw);
+  if (!parsed.success) throw new PriorApiError(502, "bad_body", "the Prior API answered with an unexpected session key");
+  return entryOf(parsed.data, mintedAt);
 }
 
 /** The session key for one user's agent, minting it when there is none or it is nearly spent. */
@@ -124,5 +138,55 @@ export async function revokeUserSessionKeys(userId: string): Promise<void> {
   );
 }
 
+/** A guest's own copy of the demo agent, with the key that acts on it. */
+export interface GuestSandbox extends SessionKey {
+  agentId: string;
+}
+
+interface SandboxEntry extends GuestSandbox {
+  ttlMs: number;
+}
+
+/**
+ * Sandboxes by guest, not by token: the browser's signed guest cookie names the guest, and every
+ * cached read is keyed by the sandbox's agent id. A guest whose sandbox was reaped (an hour after it
+ * was cloned) is cloned a fresh one on the next call.
+ */
+const sandboxes = new Map<string, SandboxEntry>();
+const sandboxInflight = new Map<string, Promise<SandboxEntry>>();
+
+async function cloneSandbox(): Promise<SandboxEntry> {
+  const { raw, mintedAt } = await provision("/v1/provision/guest-sandbox", { ttl_seconds: GUEST_TTL_SECONDS });
+  const parsed = ProvisionGuestSandboxSchema.safeParse(raw);
+  if (!parsed.success) throw new PriorApiError(502, "bad_body", "the Prior API answered with an unexpected guest sandbox");
+  const entry = entryOf(parsed.data, mintedAt);
+  return { token: entry.token, keyId: entry.keyId, expiresAt: entry.expiresAt, ttlMs: entry.ttlMs, agentId: parsed.data.agent_id };
+}
+
+const publicSandbox = (s: GuestSandbox): GuestSandbox => ({ token: s.token, keyId: s.keyId, expiresAt: s.expiresAt, agentId: s.agentId });
+
+/** The sandbox behind this guest session, cloned on first use and reused until it is nearly spent. */
+export async function getGuestSandbox(guestId: string): Promise<GuestSandbox> {
+  const hit = sandboxes.get(guestId);
+  if (reusable(hit, Date.now())) return publicSandbox(hit);
+  const running = sandboxInflight.get(guestId);
+  if (running) return publicSandbox(await running);
+  const pending = cloneSandbox()
+    .then((sandbox) => {
+      sandboxes.set(guestId, sandbox);
+      if (sandboxes.size > MAX_ENTRIES) sandboxes.delete(sandboxes.keys().next().value!);
+      return sandbox;
+    })
+    .finally(() => sandboxInflight.delete(guestId));
+  sandboxInflight.set(guestId, pending);
+  return publicSandbox(await pending);
+}
+
+/** Drops a guest's sandbox after its key was refused, so the next call clones a fresh one. */
+export function forgetGuestSandbox(guestId: string) {
+  sandboxes.delete(guestId);
+}
+
 /** For tests. */
 export const _sessionKeyCacheSize = () => entries.size;
+export const _guestSandboxCount = () => sandboxes.size;

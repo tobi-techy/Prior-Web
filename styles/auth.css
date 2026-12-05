@@ -345,6 +345,12 @@
   height: 1px;
   background: var(--divider);
 }
+.au-guest {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 16px;
+}
 .au-field {
   display: flex;
   flex-direction: column;
