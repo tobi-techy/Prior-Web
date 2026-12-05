@@ -1,4 +1,4 @@
-import type { ApiCase } from "../schemas";
+import type { ApiCase, ApiCaseSummary } from "../schemas";
 import type { Decision, Outcome } from "@/lib/types";
 
 /** Coins with a bundled avatar in /public/coins. Anything else renders a lettered disc. */
@@ -30,14 +30,28 @@ const OUTCOMES: Record<string, Outcome> = {
   resolved_no: "Resolved no",
 };
 
+/**
+ * A case outcome, from a full case (excess return sits under `attribution`) or from a
+ * /v1/cases?fields=summary row (excess return sits at the top level).
+ */
+export type CaseOutcome = ApiCase["outcome"] | ApiCaseSummary["outcome"];
+
 /** The settled outcome of a case, or null while it is still checking back. */
-export function settledOutcome(c: ApiCase) {
+export function settledOutcome(c: { outcome: CaseOutcome }) {
   const o = c.outcome;
   if (!o || o.status === "pending" || !("label" in o)) return null;
   return o;
 }
 
-export const outcomeOf = (c: ApiCase): Outcome => {
+/** The API's excess return over its own benchmark, wherever the case shape carries it. */
+export const excessReturnOf = (o: NonNullable<ReturnType<typeof settledOutcome>>): number | null =>
+  "excess_return_pct" in o ? (o.excess_return_pct ?? null) : (o.attribution?.excess_return_pct ?? null);
+
+/** The API's benchmark return for the same window, wherever the case shape carries it. */
+export const benchmarkReturnOf = (o: NonNullable<ReturnType<typeof settledOutcome>>): number | null =>
+  "attribution" in o ? (o.attribution?.benchmark_return_pct ?? null) : (o.benchmark_return_pct ?? null);
+
+export const outcomeOf = (c: { outcome: CaseOutcome }): Outcome => {
   const o = settledOutcome(c);
   return o ? (OUTCOMES[o.label] ?? "Flat") : "Checking back";
 };
@@ -46,7 +60,7 @@ export const outcomeOf = (c: ApiCase): Outcome => {
  * Dollar result of a settled case. The API's pnl_usd when present; otherwise the position size times
  * the API's pnl_pct (replay cases carry pnl_pct and a quote size, not pnl_usd). Null when neither exists.
  */
-export function pnlUsdOf(c: ApiCase): number | null {
+export function pnlUsdOf(c: { outcome: CaseOutcome; size: { quote_amount: number } | null }): number | null {
   const o = settledOutcome(c);
   if (!o) return null;
   const cf = o.label === "dump_avoided" || o.label === "runner_missed";

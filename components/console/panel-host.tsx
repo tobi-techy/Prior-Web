@@ -17,7 +17,7 @@ export function PanelHost() {
   const detail = useCaseDetail(caseId);
   // Fetch only what an open panel needs; SWR shares the cache with the screen behind it.
   const rules = useRules(panel !== null).data;
-  const checkBacks = useCheckBacks(panel?.kind === "checkback").data;
+  const checkBacks = useCheckBacks(panel?.kind === "checkback").data?.all;
 
   const caseIdx = caseId ? detail.order.indexOf(caseId) : -1;
   const rule = useMemo(() => (panel?.kind === "rule" ? (rules?.find((r) => r.id === panel.id) ?? null) : null), [panel, rules]);

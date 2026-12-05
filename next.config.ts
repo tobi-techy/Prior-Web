@@ -7,7 +7,10 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,
-  env: { NEXT_PUBLIC_PRIOR_DATA: dataMode },
+  env: {
+    NEXT_PUBLIC_PRIOR_DATA: dataMode,
+    NEXT_PUBLIC_PRIOR_API_URL: process.env.NEXT_PUBLIC_PRIOR_API_URL ?? process.env.PRIOR_API_URL ?? "",
+  },
 };
 
 export default nextConfig;

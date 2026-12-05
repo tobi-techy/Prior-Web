@@ -1,5 +1,5 @@
 import { OverviewSchema, type ApiOverview } from "../schemas";
-import { coinKey, count, decisionOf, money, outcomeOf, settledOutcome, signedPct } from "./common";
+import { coinKey, count, decisionOf, excessReturnOf, money, outcomeOf, settledOutcome, signedPct } from "./common";
 import { watDay, watDayTime, watTime } from "@/lib/time";
 import type { OverviewData, OverviewRange } from "@/lib/types";
 
@@ -59,7 +59,7 @@ export function mapOverview(o: ApiOverview): OverviewData {
     changes: o.changes.map((text, i) => ({ label: i === 0 ? "Latest" : `#${i + 1}`, text })),
     recent: o.recent_decisions.map((c) => {
       const s = settledOutcome(c);
-      const excess = s?.attribution?.excess_return_pct ?? null;
+      const excess = s ? excessReturnOf(s) : null;
       const matched = (c.recalled?.retrieved ?? []).filter((r) => r.type === "rule" && r.matched).length;
       const d = decisionOf(c.action);
       return {

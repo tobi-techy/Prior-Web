@@ -4,6 +4,6 @@
  */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NEXT_PUBLIC_PRIOR_DATA !== "live") return;
-  const [{ fetchKey, key }, { serverTransport }] = await Promise.all([import("@/lib/api/resources"), import("@/lib/api/server/upstream")]);
-  for (const k of [key.cases(""), key.rules(""), key.overview("7d", "")]) void fetchKey(k, serverTransport).catch(() => {});
+  const [{ fetchKey, key, DEFAULT_CASE_SORT }, { serverTransport }] = await Promise.all([import("@/lib/api/resources"), import("@/lib/api/server/upstream")]);
+  for (const k of [key.casesPage(DEFAULT_CASE_SORT, "", "", ""), key.whoami(), key.overview("7d", "")]) void fetchKey(k, serverTransport).catch(() => {});
 }

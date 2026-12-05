@@ -7,8 +7,9 @@ import { CopyId } from "@/components/ui/copy-id";
 import { Icon } from "@/components/ui/icon";
 import { SlideOver } from "@/components/ui/slide-over";
 import { Tabs } from "@/components/ui/tabs";
+import { API_BASE } from "@/lib/api/config";
 import { Term } from "@/components/ui/term";
-import { OUTCOME_HELP, OUTCOME_PLAIN } from "@/lib/data/checkbacks";
+import { OUTCOME_HELP } from "@/lib/data/checkbacks";
 import { pctS, usd } from "@/lib/evidence";
 import type { CheckBack } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
@@ -17,7 +18,8 @@ import { ViewModeToggle } from "./view-mode-toggle";
 
 type Tab = "overview" | "check" | "settle" | "api";
 
-const price = (n: number) => (n >= 100 ? `$${n.toFixed(2)}` : n >= 1 ? `$${n.toFixed(3)}` : `$${n.toPrecision(3)}`);
+const price = (n: number | null) => (n == null ? "—" : n >= 100 ? `$${n.toFixed(2)}` : n >= 1 ? `$${n.toFixed(3)}` : `$${n.toPrecision(3)}`);
+const pctOr = (n: number | null) => (n == null ? "—" : pctS(n));
 
 function Section({ label, children, className = "" }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -33,10 +35,12 @@ function titleFor(c: CheckBack) {
   const when = c.timeline.decided.replace(/:\d\d WAT$/, " WAT");
   if (c.status === "Overdue") return `${verb} $${c.token} on ${c.venue} at ${when}. The check-back is ${c.due.replace("Overdue ", "")} late.`;
   if (c.status !== "Settled") return `${verb} $${c.token} on ${c.venue} at ${when}. Checking back ${c.due}.`;
+  const head = `${verb} $${c.token} on ${c.timeline.decided.split(" ").slice(0, 2).join(" ")}.`;
+  if (c.excessPct == null || c.effectUsd == null || c.outcome == null) return `${head} Settled; the API returned no excess or dollar effect for this row.`;
   const move = c.excessPct >= 0 ? `beat SOL by ${Math.abs(c.excessPct).toFixed(1)}%` : `trailed SOL by ${Math.abs(c.excessPct).toFixed(1)}%`;
   const money =
     c.outcome === "saved" ? `Skipping saved ${usd(c.effectUsd, false)}.` : c.outcome === "missed" ? `Skipping missed ${usd(Math.abs(c.effectUsd), false)}.` : c.outcome === "correct_take" ? `It made ${usd(c.effectUsd, false)}.` : `It lost ${usd(Math.abs(c.effectUsd), false)}.`;
-  return `${verb} $${c.token} on ${c.timeline.decided.split(" ").slice(0, 2).join(" ")}. It ${move}. ${money}`;
+  return `${head} It ${move}. ${money}`;
 }
 
 /** Check-back slide-over: the trade, why Prior decided, prices against SOL, outcome, memory change and timeline. */
@@ -51,9 +55,10 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
   const end = cb.price.settle ?? cb.price.now ?? cb.price.decision;
   const verb = cb.decision === "Skip" ? "skip" : cb.decision === "Sized down" ? "buy less" : "buy";
   const decidedWho = kind === "rule" ? `rule ${handle}` : kind === "playbook" ? `playbook ${handle}` : kind === "screen" ? `the ${handle.replace(/_/g, " ")} screen` : kind === "agent" ? "the agent itself" : "a similar past trade";
-  const leaning = cb.excessPct < 0 ? (cb.decision === "Skip" ? "saved" : "bad_take") : cb.decision === "Skip" ? "missed" : "correct_take";
-  const curl = `curl https://prior-api.fly.dev/v1/cases/${cb.caseId} \\\n  -H "Authorization: Bearer $PRIOR_KEY"`;
-  const checkCurl = `curl -X POST https://prior-api.fly.dev/v1/recall \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(cb.dev.request)}'`;
+  const curl = `curl "${API_BASE}/v1/cases/${cb.caseId}" \\\n  -H "Authorization: Bearer $PRIOR_KEY"`;
+  const checkCurl = cb.dev.request
+    ? `curl -X POST "${API_BASE}/v1/recall" \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(cb.dev.request)}'`
+    : null;
   const close = () => (setTab("overview"), onClose());
 
   const steps: { label: string; at: string | null; note?: string }[] = [
@@ -192,7 +197,7 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
                     <td className="text-right">{price(cb.price.decision)}</td>
                     <td className="text-right">{cb.price.now != null ? price(cb.price.now) : <span className="text-sub">no read yet</span>}</td>
                     <td className="text-right">{cb.price.settle ? price(cb.price.settle) : <span className="text-sub">pending</span>}</td>
-                    <td className="text-right text-ink">{pctS(cb.tokenMovePct)}</td>
+                    <td className="text-right text-ink">{pctOr(cb.tokenMovePct)}</td>
                   </tr>
                   <tr>
                     <td className="font-sans text-[13px] text-ink">
@@ -201,7 +206,7 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
                     <td className="text-right">{price(cb.sol.decision)}</td>
                     <td className="text-right">{price(cb.sol.end)}</td>
                     <td className="text-right">{settled ? price(cb.sol.end) : <span className="text-sub">pending</span>}</td>
-                    <td className="text-right text-ink">{pctS(cb.solMovePct)}</td>
+                    <td className="text-right text-ink">{pctOr(cb.solMovePct)}</td>
                   </tr>
                 </tbody>
               </table>
@@ -210,9 +215,18 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
               <span>
                 <Term k="excess">Excess vs SOL</Term>
               </span>
-              <b className="font-mono text-[15px] font-medium text-ink">{pctS(cb.excessPct)}</b>
+              <b className="font-mono text-[15px] font-medium text-ink">{pctOr(cb.excessPct)}</b>
               <span>
-                ${cb.token} {cb.tokenMovePct >= 0 ? "rose" : "fell"} {Math.abs(cb.tokenMovePct).toFixed(1)}% while SOL {cb.solMovePct >= 0 ? "rose" : "fell"} {Math.abs(cb.solMovePct).toFixed(1)}%{settled ? "" : ", so far"}. Measured from {price(cb.price.decision)} to {price(end)}.
+                {cb.tokenMovePct != null && cb.solMovePct != null ? (
+                  <>
+                    ${cb.token} {cb.tokenMovePct >= 0 ? "rose" : "fell"} {Math.abs(cb.tokenMovePct).toFixed(1)}% while SOL {cb.solMovePct >= 0 ? "rose" : "fell"} {Math.abs(cb.solMovePct).toFixed(1)}%
+                    {settled ? "" : ", so far"}. Measured from {price(cb.price.decision)} to {price(end)}.
+                  </>
+                ) : (
+                  <>
+                    The API returned no move for this check-back yet. Prices as it returned them: {price(cb.price.decision)} to {price(end)}.
+                  </>
+                )}
               </span>
             </p>
           </Section>
@@ -222,12 +236,21 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
               <div className="flex flex-wrap items-start gap-3">
                 <CheckBackBadge c={cb} />
                 <p className="min-w-0 flex-1 text-ink">
-                  {OUTCOME_HELP[cb.outcome]} <span className="text-sub">Effect</span> <b className={`font-mono font-medium ${cb.effectUsd >= 0 ? "text-win" : "text-loss"}`}>{usd(cb.effectUsd)}</b>
+                  {OUTCOME_HELP[cb.outcome]}{" "}
+                  {cb.effectUsd == null ? (
+                    <span className="text-sub">The API returned no dollar effect for this row.</span>
+                  ) : (
+                    <>
+                      <span className="text-sub">Effect</span> <b className={`font-mono font-medium ${cb.effectUsd >= 0 ? "text-win" : "text-loss"}`}>{usd(cb.effectUsd)}</b>
+                    </>
+                  )}
                 </p>
               </div>
+            ) : cb.status === "Failed" ? (
+              <p className="text-ink">The last price read failed, so there is no outcome yet. The worker retries on its own and the label is written only when a read succeeds.</p>
             ) : (
               <p className="text-ink">
-                Not settled yet. So far it is leaning <b className="font-medium">{OUTCOME_PLAIN[leaning].toLowerCase()}</b>, about <b className="font-mono font-medium">{usd(cb.effectUsd)}</b>. The label is only final at the end of the horizon.
+                No outcome yet. The API writes the label when the horizon ends at <span className="font-mono text-tx">{cb.dueAt}</span>; the console does not project one in the meantime.
               </p>
             )}
           </Section>
@@ -273,7 +296,7 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
                 <dt>
                   <Term k="as-of">As-of cutoff</Term>
                 </dt>
-                <dd className="font-mono text-ink">{cb.dev.asOfCutoff}</dd>
+                <dd className="font-mono text-ink">{cb.dev.asOfCutoff ?? <span className="font-sans text-sub">not in this view: only GET /v1/cases/&#123;id&#125; carries it</span>}</dd>
                 <dt>Evidence ids</dt>
                 <dd>{cb.dev.evidenceIds.length ? cb.dev.evidenceIds.map((e) => <CopyId key={e} id={e} />) : <span className="text-sub">none: no rule fired</span>}</dd>
                 <dt>Subject</dt>
@@ -285,11 +308,20 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
       ) : null}
 
       {t === "check" ? (
-        <div className="flex flex-col gap-3">
-          <p className="text-sub">The call your agent made before trading, and what Prior answered.</p>
-          <CodeBlock label="Request · POST /v1/recall" code={JSON.stringify(cb.dev.request, null, 2)} />
-          <CodeBlock label="Response · 200" code={JSON.stringify(cb.dev.response, null, 2)} />
-        </div>
+        cb.dev.request && cb.dev.response ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-sub">The call your agent made before trading, and what Prior answered.</p>
+            <CodeBlock label="Request · POST /v1/recall" code={JSON.stringify(cb.dev.request, null, 2)} />
+            <CodeBlock label="Response · 200" code={JSON.stringify(cb.dev.response, null, 2)} />
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <p className="text-sub">
+              This check-back came from <span className="font-mono text-tx">GET /v1/checkbacks?view=joined</span>, which joins the outcome and the prices onto the case but does not carry the recall call. Open the full case to read the request the agent sent and what Prior answered.
+            </p>
+            <p className="text-sub">The recall trace is only on <span className="font-mono text-tx">GET /v1/cases/&#123;id&#125;</span>.</p>
+          </div>
+        )
       ) : null}
       {t === "settle" ? (
         cb.dev.settle ? (
@@ -306,7 +338,11 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
       {t === "api" ? (
         <div className="flex flex-col gap-3">
           <CodeBlock label="cURL · read this check-back" code={curl} />
-          <CodeBlock label="cURL · replay the original check" code={checkCurl} />
+          {checkCurl ? (
+            <CodeBlock label="cURL · replay the original check" code={checkCurl} />
+          ) : (
+            <p className="text-sub">The original check is not on the joined check-back row, so there is nothing to replay here. Open the full case for the request body.</p>
+          )}
           <CodeBlock label="Python" code={`from prior import Prior\np = Prior()\n\ncb = p.check_backs.get("${cb.id}")\nprint(cb.outcome, cb.excess)`} />
         </div>
       ) : null}

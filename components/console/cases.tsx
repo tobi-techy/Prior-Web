@@ -4,6 +4,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { Gate } from "@/components/data/screen-state";
 import { VIRTUALIZE_OVER, VirtualRows } from "@/components/data/virtual-rows";
 import { isLive } from "@/lib/api/config";
+import { CASE_SORTS, DEFAULT_CASE_SORT, type CaseSort } from "@/lib/api/resources";
 import { watLong } from "@/lib/time";
 import { Badge } from "@/components/ui/badge";
 import { SampleChip } from "@/components/ui/chip";
@@ -12,10 +13,12 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { LinkRow, Table } from "@/components/ui/table";
 import { usd } from "@/lib/format";
-import { useCases } from "@/lib/hooks/data";
+import { useCasesList, type CasesPage } from "@/lib/hooks/data";
+import { useDebounced } from "@/lib/hooks/use-debounced";
 import { useConsole } from "@/lib/state/console-context";
 import type { Case } from "@/lib/types";
 import { OUTCOME_TONE } from "./case-panel";
+import { Dropdown } from "./dropdown";
 import { useDismiss } from "./use-dismiss";
 
 function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
@@ -45,51 +48,69 @@ function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
   );
 }
 
-/** Cases: every decision, with the review dot kept separate from the outcome. Footer totals come from the rows. */
+/** The sort menu. Every order is the API's own (sort= on GET /v1/cases). */
+const SORT_LABELS: Record<CaseSort, string> = {
+  decided_at_desc: "Newest first",
+  decided_at_asc: "Oldest first",
+  pnl_desc: "Best P&L",
+  pnl_asc: "Worst P&L",
+  excess_desc: "Best vs SOL",
+  excess_asc: "Worst vs SOL",
+};
+
+/** Cases: one server-sorted, server-searched page at a time, with the API's row total in the footer. */
 export function Cases() {
-  const r = useCases();
-  return <Gate r={r} title="Cases">{(data) => <CasesView data={data} isSample={r.isSample} />}</Gate>;
+  const [sort, setSort] = useState<CaseSort>(DEFAULT_CASE_SORT);
+  const [typed, setTyped] = useState("");
+  const q = useDebounced(typed);
+  const r = useCasesList(sort, q);
+  return (
+    <Gate r={r} title="Cases">
+      {(page) => <CasesView page={page} isSample={r.isSample} sort={sort} onSort={setSort} q={typed} onQuery={setTyped} hasMore={r.hasMore} onLoadMore={r.loadMore} />}
+    </Gate>
+  );
 }
 
-function CasesView({ data, isSample }: { data: Case[]; isSample: boolean }) {
-  const { openPanel, asOf, subject } = useConsole();
+function CasesView({
+  page,
+  isSample,
+  sort,
+  onSort,
+  q,
+  onQuery,
+  hasMore,
+  onLoadMore,
+}: {
+  page: CasesPage;
+  isSample: boolean;
+  sort: CaseSort;
+  onSort: (s: CaseSort) => void;
+  q: string;
+  onQuery: (q: string) => void;
+  hasMore: boolean;
+  onLoadMore: () => void;
+}) {
+  const { openPanel, subject } = useConsole();
   const scroller = useRef<HTMLDivElement>(null);
-  const [review, setReview] = useState(false);
-  const [q, setQ] = useState("");
 
-  const scoped = useMemo(
-    // Live data is already sliced at as_of by the API; the sample is filtered here.
-    () => data.filter((c) => (isLive || !asOf || c.decidedAt.slice(0, 16) <= asOf) && (!subject || c.subject === subject)),
-    [data, asOf, subject],
-  );
-  const list = scoped.filter((c) => (!review || c.needsReview) && (!q || c.token.toLowerCase().includes(q.toLowerCase().replace("$", ""))));
+  // The API owns the search and the order; this only narrows the loaded rows to the console's subject filter.
+  const list = useMemo(() => (subject ? page.rows.filter((c) => c.subject === subject) : page.rows), [page.rows, subject]);
   const rev = list.filter((c) => c.needsReview).length;
   const net = list.reduce((a, c) => a + (c.counterfactual || c.pnlUsd == null ? 0 : c.pnlUsd), 0);
+  const allLoaded = !hasMore && !subject;
+  const total = page.total;
 
   return (
     <div className="-mx-2 -mt-2 -mb-6 flex h-[calc(100%+32px)] min-h-0 flex-col">
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <button type="button" className="btn">
-          All cases <Icon name="down" size={14} />
-        </button>
-        <span className="btngrp">
-          <button type="button" className="btn">
-            <Icon name="sort" size={14} />
-            Sort
-          </button>
-          <button type="button" className="btn">
-            <Icon name="filter" size={14} />
-            Filter
-          </button>
+        <span className="btn cursor-default" title="Every case the key reads, matching the search">
+          All cases
         </span>
-        <button type="button" className="tog is-review" aria-pressed={review} onClick={() => setReview((r) => !r)}>
-          <i />
-          Needs review only
-        </button>
+        <Dropdown<CaseSort> menuLabel="Sort cases" label={<><Icon name="sort" size={14} /> {SORT_LABELS[sort]}</>} value={sort} onChange={onSort} options={CASE_SORTS.map((id) => ({ id, label: SORT_LABELS[id] }))} />
         <SampleChip show={isSample} />
         <label className="field ml-auto">
           <Icon name="search" size={14} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search token…" aria-label="Search token" />
+          <input value={q} onChange={(e) => onQuery(e.target.value)} placeholder="Search id, token, subject…" aria-label="Search cases" />
         </label>
         <button type="button" className="btn btn-ink">
           <Icon name="export" size={14} />
@@ -160,18 +181,26 @@ function CasesView({ data, isSample }: { data: Case[]; isSample: boolean }) {
             </tbody>
           </Table>
         ) : (
-          <EmptyState title="No cases match">Clear the search or the review filter.</EmptyState>
+          <EmptyState title="No cases match">{q ? "Clear the search, or sort by another column." : "This key has no cases yet."}</EmptyState>
         )}
       </div>
       <div className="flex h-10 flex-none items-center gap-1.5 border-t border-ln text-sub">
-        <span className="m text-ink">{list.length === data.length ? list.length : `${list.length} of ${data.length}`} cases</span> ·
-        <span className={`m ${net < 0 ? "text-loss" : "text-win"}`} title="Realised only; counterfactuals excluded">
-          {usd(net, { sign: true })} net realised
+        <span className="m text-ink" title={total == null ? "The API did not send a row total" : undefined}>
+          {list.length} of {total ?? list.length} cases
         </span>{" "}
         ·
-        <span className="m text-review">
+        <span className={`m ${net < 0 ? "text-loss" : "text-win"}`} title={allLoaded ? "Realised only; counterfactuals excluded" : "Realised on the rows loaded so far; the totals row is not loaded yet"}>
+          {usd(net, { sign: true })} net realised{allLoaded ? "" : " (loaded)"}
+        </span>{" "}
+        ·
+        <span className="m text-review" title={allLoaded ? undefined : "On the rows loaded so far"}>
           {rev} {rev === 1 ? "needs" : "need"} review
         </span>
+        {hasMore ? (
+          <button type="button" className="btn ml-auto" onClick={onLoadMore}>
+            Load more
+          </button>
+        ) : null}
       </div>
     </div>
   );

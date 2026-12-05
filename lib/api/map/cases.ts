@@ -1,11 +1,14 @@
-import { CasePageSchema, CaseSchema, ReplaySchema, type ApiCase, type ApiReplay } from "../schemas";
+import { CasePageSchema, CaseSchema, CaseSummaryPageSchema, ReplaySchema, type ApiCase, type ApiCaseSummary, type ApiReplay } from "../schemas";
 import type { RuleIndex } from "./rules";
-import { coinKey, compare, conditionParts, decisionOf, factLabel, factValue, money, outcomeOf, pnlUsdOf, settledOutcome, signedPct } from "./common";
+import { benchmarkReturnOf, coinKey, compare, conditionParts, decisionOf, excessReturnOf, factLabel, factValue, money, outcomeOf, pnlUsdOf, settledOutcome, signedPct, type CaseOutcome } from "./common";
 import { watDayTime, watLong } from "@/lib/time";
 import type { Case, CaseDetail, DecisionInput } from "@/lib/types";
 
-/** One Case row for the Cases table from an API case. */
-export function mapCase(c: ApiCase): Case {
+/** A case as GET /v1/cases?fields=summary returns it, or the full case from GET /v1/cases/{id}. */
+export type CaseLike = Pick<ApiCaseSummary, "id" | "subject_id" | "kind" | "action" | "instrument" | "decided_at" | "size" | "warnings" | "synthetic"> & { outcome: CaseOutcome };
+
+/** One Case row for the Cases table. */
+export function mapCase(c: CaseLike): Case {
   const o = settledOutcome(c);
   const disputed = !!o?.disputed;
   return {
@@ -24,18 +27,20 @@ export function mapCase(c: ApiCase): Case {
     needsReview: disputed || c.warnings.length > 0,
     state: disputed || c.warnings.length ? "needs_review" : o ? "settled" : "checking_back",
     pnlPct: o?.pnl_pct ?? null,
-    excessPct: o?.attribution?.excess_return_pct ?? null,
+    excessPct: o ? excessReturnOf(o) : null,
     synthetic: c.synthetic,
   };
 }
 
 /** Parses one page of /v1/cases. */
 export const parseCasePage = (json: unknown) => CasePageSchema.parse(json);
+/** Parses one page of /v1/cases?fields=summary, which also carries the row `total` for the sort and search. */
+export const parseCaseSummaryPage = (json: unknown) => CaseSummaryPageSchema.parse(json);
 export const parseCase = (json: unknown) => CaseSchema.parse(json);
 export const parseReplay = (json: unknown) => ReplaySchema.parse(json);
 
-/** Cases newest first. The API pages oldest first and has no sort parameter (see the gap spec). */
-export const newestFirst = (rows: ApiCase[]) => [...rows].sort((a, b) => (a.decided_at < b.decided_at ? 1 : a.decided_at > b.decided_at ? -1 : 0));
+/** Sorts rows in the browser. Live lists are ordered by the API (sort= on /v1/cases); this is for bundled sample data. */
+export const newestFirst = <T extends { decided_at: string }>(rows: T[]) => [...rows].sort((a, b) => (a.decided_at < b.decided_at ? 1 : a.decided_at > b.decided_at ? -1 : 0));
 
 const VERB: Partial<Record<Case["decision"], string>> = { Buy: "Bought", Skip: "Skipped", "Sized down": "Bought less", Sell: "Sold", "Bet yes": "Bet yes on", "Bet no": "Bet no on" };
 
@@ -76,7 +81,8 @@ export function mapCaseDetail(c: ApiCase, replay: ApiReplay | null, rules: RuleI
   }
 
   const verb = VERB[row.decision] ?? row.decision;
-  const result = !o ? "Still checking back." : o.attribution?.excess_return_pct != null ? `${signedPct(o.attribution.excess_return_pct)} vs SOL.` : `${row.outcome}.`;
+  const excess = o ? excessReturnOf(o) : null;
+  const result = !o ? "Still checking back." : excess != null ? `${signedPct(excess)} vs SOL.` : `${row.outcome}.`;
   const firedHandles = matched.map((r) => rules.byVersion.get(r.id)?.handle ?? r.id);
   const settledBy = o?.settled_by?.replace("checkback:", "") ?? null;
 
@@ -119,8 +125,8 @@ export function mapCaseDetail(c: ApiCase, replay: ApiReplay | null, rules: RuleI
       ? [
           { label: "Outcome", value: row.outcome },
           { label: "Return", value: signedPct(o.pnl_pct, 2), tone: (o.pnl_pct ?? 0) < 0 ? "down" : "up" },
-          { label: "SOL over the same window", value: signedPct(o.attribution?.benchmark_return_pct, 2) },
-          { label: "Decision edge", value: signedPct(o.attribution?.excess_return_pct, 2), tone: (o.attribution?.excess_return_pct ?? 0) < 0 ? "down" : "up" },
+          { label: "SOL over the same window", value: signedPct(benchmarkReturnOf(o), 2) },
+          { label: "Decision edge", value: signedPct(excessReturnOf(o), 2), tone: (excessReturnOf(o) ?? 0) < 0 ? "down" : "up" },
           { label: "P&L", value: money(row.pnlUsd, { sign: true }) },
           { label: "Settled", value: `${watDayTime(o.settled_at)}${settledBy ? ` · ${settledBy}` : ""}` },
         ]

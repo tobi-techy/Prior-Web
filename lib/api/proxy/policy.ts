@@ -28,6 +28,7 @@ const p = (s: string) => new RegExp(`^${s.replaceAll(":id", SEG)}$`);
 const RULES: Rule[] = [
   { method: "GET", pattern: p("/health"), fresh: 10, shared: true },
   { method: "GET", pattern: p("/v1/overview"), fresh: 30 },
+  { method: "GET", pattern: p("/v1/whoami"), fresh: 60 },
   { method: "GET", pattern: p("/v1/cases"), fresh: 15 },
   { method: "GET", pattern: p("/v1/cases/:id"), fresh: 15 },
   { method: "GET", pattern: p("/v1/cases/:id/lineage"), fresh: 15 },

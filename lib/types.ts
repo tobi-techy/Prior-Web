@@ -190,26 +190,47 @@ export interface CheckBack {
   /** Full due time with zone. */
   dueAt: string;
   subject: string;
-  status: "Checking back" | "Overdue" | "Settled";
-  /** Token price at decision, now, and at settle (null until settled). */
-  price: { decision: number; now: number | null; settle: number | null };
-  /** SOL at decision and at now/settle. */
-  sol: { decision: number; end: number };
-  tokenMovePct: number;
-  solMovePct: number;
-  excessPct: number;
+  status: "Checking back" | "Overdue" | "Settled" | "Failed";
+  /** Token price at decision and at the check (from the API; null when it read none). */
+  price: { decision: number | null; now: number | null; settle: number | null };
+  /** SOL at decision and at the check. */
+  sol: { decision: number | null; end: number | null };
+  /** Moves, excess return and dollar effect: all read from GET /v1/checkbacks?view=joined, never computed here. */
+  tokenMovePct: number | null;
+  solMovePct: number | null;
+  excessPct: number | null;
   outcome: CheckBackOutcome | null;
   /** Dollar effect: saved or made is positive, lost or missed is negative. */
-  effectUsd: number;
+  effectUsd: number | null;
   memory: { kind: "confirmed" | "loosened" | "proposed" | "counted" | "paused" | "pending"; text: string; ruleId?: string };
   timeline: { saw: string; decided: string; executed: string | null; checked: string | null };
+  /** The recall read: only GET /v1/cases/{id} carries it, so it is null on a check-backs row. */
   dev: {
-    asOfCutoff: string;
+    asOfCutoff: string | null;
     evidenceIds: string[];
-    request: Record<string, unknown>;
-    response: Record<string, unknown>;
+    request: Record<string, unknown> | null;
+    response: Record<string, unknown> | null;
     settle: Record<string, unknown> | null;
   };
+}
+
+/** The API key, agent, owner, plan and server behind this console (GET /v1/whoami). */
+export interface Account {
+  keyName: string;
+  keyPrefix: string;
+  env: string;
+  scopes: string[];
+  agentId: string;
+  agentName: string;
+  agentCases: number;
+  agentFirstCaseAt: string | null;
+  agentLastCaseAt: string | null;
+  ownerName: string | null;
+  ownerEmail: string | null;
+  planName: string;
+  serverVersion: string;
+  /** The instant the API answered, as it returned it. */
+  asOf: string;
 }
 
 export interface EvalRun {

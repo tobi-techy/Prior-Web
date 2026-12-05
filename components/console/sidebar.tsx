@@ -8,6 +8,7 @@ import { Icon } from "@/components/ui/icon";
 import { isLive } from "@/lib/api/config";
 import { Kbd } from "@/components/ui/kbd";
 import { AGENTS } from "@/lib/data/agents";
+import { useWhoAmI } from "@/lib/hooks/data";
 import { DEV_NAV, NAV, type NavItem } from "@/lib/nav";
 import { useConsole } from "@/lib/state/console-context";
 import { useThemeMode } from "./theme-toggle";
@@ -40,8 +41,18 @@ export function Sidebar() {
   }, []);
   useDismiss(ref, open, close);
   const theme = useThemeMode();
-  // Live: the API has no endpoint that names the key's agent yet (see the gap spec), so no sample name is shown.
-  const agent = isLive ? { ...AGENTS[0]!, name: "This agent" } : AGENTS[0]!;
+  const who = useWhoAmI().data;
+  // Live: the agent name and the account come from GET /v1/whoami; until it answers, no name is shown.
+  const agent = isLive ? { ...AGENTS[0]!, name: who ? who.agentName || who.agentId : "This agent" } : AGENTS[0]!;
+  const accountName = isLive ? (who ? (who.ownerName ?? who.keyName) : null) : "Tobiloba Omotade";
+  const initials = accountName
+    ? accountName
+        .split(/\s+/)
+        .map((w) => w[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase()
+    : "·";
 
   return (
     <aside className="relative flex min-h-0 flex-col gap-0.5 border-r border-ln bg-[var(--side)] px-2.5 py-3" aria-label="Console">
@@ -151,11 +162,16 @@ export function Sidebar() {
           Docs
           <span className="ml-auto font-mono text-xs text-sub">↗</span>
         </a>
-        <button type="button" className="flex h-[30px] items-center gap-2 rounded-md px-2 text-tx hover:bg-soft" aria-label="Account: Tobiloba Omotade">
-          <span className="size-5 flex-none rounded-full bg-ink text-center text-xs leading-5 font-medium text-on-ink">T</span>
-          Tobiloba Omotade
-          <span className="ml-auto font-mono text-xs text-sub">⋯</span>
-        </button>
+        <Link
+          href="/console/settings"
+          className="flex h-[30px] items-center gap-2 rounded-md px-2 text-tx hover:bg-soft"
+          aria-label={accountName ? `Account: ${accountName}` : "Account"}
+          title={who ? `${who.keyName} · ${who.keyPrefix}… · ${who.env}` : isLive ? "Reading GET /v1/whoami" : undefined}
+        >
+          <span className="size-5 flex-none rounded-full bg-ink text-center text-xs leading-5 font-medium text-on-ink">{initials}</span>
+          <span className="truncate">{accountName ?? (isLive ? "Account" : "—")}</span>
+          <span className="ml-auto font-mono text-xs text-sub">{who?.env ?? "⋯"}</span>
+        </Link>
       </div>
     </aside>
   );
