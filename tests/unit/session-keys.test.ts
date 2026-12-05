@@ -129,51 +129,89 @@ describe("session keys", () => {
         { status: 201, headers: { "content-type": "application/json" } },
       );
     };
+    const warming = () => new Response(JSON.stringify({ status: "warming" }), { status: 202, headers: { "content-type": "application/json" } });
 
-    it("clones one sandbox per guest and keeps its agent id", async () => {
+    it("claims one sandbox at the click and reuses it afterwards", async () => {
       mockUpstream(() => guest());
-      const { getGuestSandbox } = await load();
-      const first = await getGuestSandbox("gst_1");
-      const again = await getGuestSandbox("gst_1");
-      expect(first.agentId).toBe("guest_1");
-      expect(again.token).toBe(first.token);
+      const { claimGuestSandbox } = await load();
+      const first = await claimGuestSandbox("gst_1");
+      const again = await claimGuestSandbox("gst_1");
+      expect(first.state).toBe("ready");
+      expect(again.state).toBe("ready");
+      expect(first.state === "ready" && first.sandbox.agentId).toBe("guest_1");
+      expect(again.state === "ready" && again.sandbox.token).toBe(first.state === "ready" && first.sandbox.token);
       expect(calls).toHaveLength(1);
       expect(calls[0]!.url).toBe(`${API}/v1/provision/guest-sandbox`);
       expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ ttl_seconds: 3600 });
     });
 
-    it("clones a fresh sandbox once the first is nearly spent", async () => {
-      mockUpstream(() => guest());
-      const { getGuestSandbox } = await load();
-      await getGuestSandbox("gst_1");
-      vi.setSystemTime(new Date(Date.now() + 49 * 60_000));
-      const later = await getGuestSandbox("gst_1");
-      expect(later.agentId).toBe("guest_2");
+    it("answers warming while the pool has not built the sandbox, and caches nothing", async () => {
+      mockUpstream(() => warming());
+      const { claimGuestSandbox, guestSandboxState, _guestSandboxCount } = await load();
+      await expect(claimGuestSandbox("gst_1")).resolves.toEqual({ state: "warming" });
+      expect(guestSandboxState("gst_1")).toEqual({ state: "warming" });
+      expect(_guestSandboxCount()).toBe(0);
+    });
+
+    it("goes ready on the next ask once the pool has the sandbox", async () => {
+      let asked = 0;
+      mockUpstream(() => {
+        asked += 1;
+        return asked === 1 ? warming() : guest();
+      });
+      const { claimGuestSandbox, guestSandboxState } = await load();
+      expect((await claimGuestSandbox("gst_1")).state).toBe("warming");
+      expect((await claimGuestSandbox("gst_1")).state).toBe("ready");
+      expect(guestSandboxState("gst_1").state).toBe("ready");
       expect(calls).toHaveLength(2);
     });
 
-    it("clones per guest, never across guests", async () => {
+    it("does not hold the click for a pool that never answers", async () => {
+      mockUpstream(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          }),
+      );
+      const { claimGuestSandbox } = await load();
+      await expect(claimGuestSandbox("gst_1")).resolves.toEqual({ state: "warming" });
+      const sent = new Headers(calls[0]!.init.headers).get("authorization");
+      expect(sent).toBe(`Bearer ${SERVICE}`);
+    }, 10_000);
+
+    it("claims a fresh sandbox once the first is nearly spent", async () => {
       mockUpstream(() => guest());
-      const { getGuestSandbox, _guestSandboxCount } = await load();
-      await getGuestSandbox("gst_1");
-      await getGuestSandbox("gst_2");
+      const { claimGuestSandbox, guestSandboxState } = await load();
+      await claimGuestSandbox("gst_1");
+      vi.setSystemTime(new Date(Date.now() + 49 * 60_000));
+      expect(guestSandboxState("gst_1")).toEqual({ state: "warming" });
+      const later = await claimGuestSandbox("gst_1");
+      expect(later.state === "ready" && later.sandbox.agentId).toBe("guest_2");
+      expect(calls).toHaveLength(2);
+    });
+
+    it("claims per guest, never across guests", async () => {
+      mockUpstream(() => guest());
+      const { claimGuestSandbox, _guestSandboxCount } = await load();
+      await claimGuestSandbox("gst_1");
+      await claimGuestSandbox("gst_2");
       expect(_guestSandboxCount()).toBe(2);
       expect(calls).toHaveLength(2);
     });
 
-    it("forgets a sandbox that was refused, so the next call clones another", async () => {
+    it("claims another sandbox after one was refused", async () => {
       mockUpstream(() => guest());
-      const { getGuestSandbox, forgetGuestSandbox } = await load();
-      await getGuestSandbox("gst_1");
+      const { claimGuestSandbox, forgetGuestSandbox } = await load();
+      await claimGuestSandbox("gst_1");
       forgetGuestSandbox("gst_1");
-      const fresh = await getGuestSandbox("gst_1");
-      expect(fresh.token).toBe("pr_ses_2");
+      const fresh = await claimGuestSandbox("gst_1");
+      expect(fresh.state === "ready" && fresh.sandbox.token).toBe("pr_ses_2");
     });
 
-    it("refuses a sandbox body with no agent id", async () => {
+    it("treats a sandbox body with no agent id as warming rather than a sandbox", async () => {
       mockUpstream(() => new Response(JSON.stringify({ token: "pr_ses_1", key_id: "key_1", expires_at: new Date(Date.now() + 3600_000).toISOString() }), { status: 201 }));
-      const { getGuestSandbox } = await load();
-      await expect(getGuestSandbox("gst_1")).rejects.toMatchObject({ status: 502, type: "bad_body" });
+      const { claimGuestSandbox } = await load();
+      await expect(claimGuestSandbox("gst_1")).resolves.toEqual({ state: "warming" });
     });
   });
 });

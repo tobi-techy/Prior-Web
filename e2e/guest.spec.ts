@@ -7,7 +7,9 @@ import { expect, test, type Browser, type Page } from "@playwright/test";
  *
  * Needs an AUTH_MODE=multi GUEST_MODE=on console (built with NEXT_PUBLIC_PRIOR_DATA=live) pointed at a
  * Prior API that serves POST /v1/provision/guest-sandbox; e2e/guest/stub-prior.mjs stands in for it
- * until PRIOR ships the route, and serves the payload shapes captured in tests/fixtures.
+ * until PRIOR ships the route, and serves the payload shapes captured in tests/fixtures. That stub
+ * also answers 202 on demand (`POST /__warm`), which is the only way the warming path is provable
+ * before MIND-35's pool exists.
  * PRIOR_TEST_GUEST=1 is the switch, so the other suites never depend on any of this.
  */
 const ENABLED = process.env.PRIOR_TEST_GUEST === "1";
@@ -51,6 +53,26 @@ test("sign-in sends a guest to a live Overview inside the budget", async ({ page
   await expectBanner(page);
   expect(await page.content()).not.toMatch(TOKEN);
   for (const body of bodies) expect(body).not.toMatch(TOKEN);
+});
+
+test("a guest whose sandbox is still being built reads the demo and swaps it in on its own", async ({ page, request }) => {
+  const api = Number(process.env.E2E_GUEST_API_PORT ?? 3111);
+  // The click's claim is the one the pool has not served yet: the console must not wait on it.
+  await request.post(`http://127.0.0.1:${api}/__warm`, { data: { claims: 1 } });
+
+  const ms = await enterAsGuest(page);
+  expect(ms, "guest to Overview while warming").toBeLessThan(BUDGET_MS);
+  await expect(page.getByText("Your own copy is starting")).toBeVisible();
+  // Reads still work, off the demo agent the console shares.
+  await expect(page.getByRole("region", { name: "Key numbers" })).toContainText("Trades taken");
+
+  // No poll from the browser: the banner refreshes once the sandbox answers ready.
+  await expect(page.getByText("Your own copy is starting")).toHaveCount(0, { timeout: 15_000 });
+
+  // The actions the spec allows work on the sandbox that replaced the demo.
+  await approve(page);
+  await page.goto(`${BASE}/console/memory`);
+  await expect(page.getByRole("button", { name: `Open ${PROPOSED}` })).toContainText("Active");
 });
 
 test("the landing hero's live-console button reaches the same console", async ({ page }) => {

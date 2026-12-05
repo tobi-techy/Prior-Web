@@ -1,7 +1,7 @@
 import "server-only";
 import { PriorApiError } from "../errors";
 import { resolveAccess, type Access } from "../server/access";
-import { forgetGuestSandbox, forgetSessionKey, getGuestSandbox, getSessionKey } from "../server/session-keys";
+import { claimGuestSandbox, forgetGuestSandbox, forgetSessionKey, getSessionKey } from "../server/session-keys";
 import { call, type CallOptions } from "../server/upstream";
 import { guestAllows, policyFor } from "./policy";
 
@@ -18,10 +18,11 @@ const json = (status: number, body: unknown) =>
 async function forward(path: string, init: CallOptions, access: Access) {
   const res = await call(path, init);
   if (res.status !== 401) return res;
-  if (access.mode === "guest") {
+  if (access.mode === "guest" || access.mode === "guest_demo") {
     forgetGuestSandbox(access.guestId);
-    const sandbox = await getGuestSandbox(access.guestId);
-    return call(path, { ...init, token: sandbox.token, scope: sandbox.agentId });
+    const sandbox = await claimGuestSandbox(access.guestId);
+    // Still warming: hand the refusal back as it came, the guest reads on the demo agent meanwhile.
+    return sandbox.state === "ready" ? call(path, { ...init, token: sandbox.sandbox.token, scope: sandbox.sandbox.agentId }) : res;
   }
   if (access.mode !== "multi") return res;
   forgetSessionKey(access.userId, access.agentId);
@@ -32,7 +33,8 @@ async function forward(path: string, init: CallOptions, access: Access) {
 /**
  * Forwards one browser call to the Prior API with the caller's own authority.
  * Signed out answers 401 JSON without reaching the API; mid-onboarding answers 409 JSON; a guest
- * asking for anything beyond reads, recall and the rule gate answers 403 without reaching the API.
+ * asking for anything beyond reads, recall and the rule gate answers 403 without reaching the API,
+ * and so does a guest whose sandbox is still warming.
  * Passes the query string and the upstream status and JSON body through; adds Cache-Control per path.
  * Never forwards browser headers (cookies, Authorization) upstream, and never echoes upstream headers back.
  */
@@ -50,6 +52,10 @@ export async function proxy(req: Request, segments: string[]): Promise<Response>
     throw e;
   }
 
+  // Warming is read-only: the demo agent is shared, so even the rule gate waits for the sandbox.
+  if (access.mode === "guest_demo" && method !== "GET") {
+    return json(403, { error: { type: "guest_read_only", message: "Your own copy is still starting; sign in to change this now" } });
+  }
   if (access.mode === "guest" && !guestAllows(method, path)) {
     return json(403, { error: { type: "guest_read_only", message: "Sign in to change this on your own agent" } });
   }

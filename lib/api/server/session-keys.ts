@@ -55,7 +55,14 @@ function provisionTarget(): { url: string; key: string } {
   return { url, key };
 }
 
-async function provision(path: string, body: unknown): Promise<{ raw: unknown; mintedAt: number }> {
+interface Provisioned {
+  /** Resolved by the API: a 2xx carries the sandbox, a 202 only means the claim was accepted. */
+  status: number;
+  raw: unknown;
+  mintedAt: number;
+}
+
+async function provision(path: string, body: unknown, timeoutMs = MINT_TIMEOUT_MS): Promise<Provisioned> {
   const { url, key } = provisionTarget();
   const mintedAt = Date.now();
   let res: Response;
@@ -65,13 +72,13 @@ async function provision(path: string, body: unknown): Promise<{ raw: unknown; m
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(body),
       cache: "no-store",
-      signal: AbortSignal.timeout(MINT_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
     throw new PriorApiError(502, "upstream_unreachable", "Prior API is unreachable");
   }
-  if (!res.ok) throw new PriorApiError(res.status, "session_key_refused", "the Prior API did not mint a session key");
-  return { raw: await res.json().catch(() => null), mintedAt };
+  if (!res.ok && res.status !== 202) throw new PriorApiError(res.status, "session_key_refused", "the Prior API did not mint a session key");
+  return { status: res.status, raw: await res.json().catch(() => null), mintedAt };
 }
 
 function entryOf(parsed: { token: string; key_id: string; expires_at: string }, mintedAt: number): Entry {
@@ -81,7 +88,8 @@ function entryOf(parsed: { token: string; key_id: string; expires_at: string }, 
 }
 
 async function mint(accountId: string, agentId: string): Promise<Entry> {
-  const { raw, mintedAt } = await provision("/v1/provision/session-keys", { account_id: accountId, agent_id: agentId, ttl_seconds: TTL_SECONDS });
+  const { status, raw, mintedAt } = await provision("/v1/provision/session-keys", { account_id: accountId, agent_id: agentId, ttl_seconds: TTL_SECONDS });
+  if (status === 202) throw new PriorApiError(502, "unexpected_status", "the Prior API accepted a session key as pending");
   const parsed = ProvisionSessionKeySchema.safeParse(raw);
   if (!parsed.success) throw new PriorApiError(502, "bad_body", "the Prior API answered with an unexpected session key");
   return entryOf(parsed.data, mintedAt);
@@ -143,6 +151,9 @@ export interface GuestSandbox extends SessionKey {
   agentId: string;
 }
 
+/** The sandbox a guest may act on now, or the news that one is still being built. */
+export type GuestSandboxState = { state: "ready"; sandbox: GuestSandbox } | { state: "warming" };
+
 interface SandboxEntry extends GuestSandbox {
   ttlMs: number;
 }
@@ -150,39 +161,72 @@ interface SandboxEntry extends GuestSandbox {
 /**
  * Sandboxes by guest, not by token: the browser's signed guest cookie names the guest, and every
  * cached read is keyed by the sandbox's agent id. A guest whose sandbox was reaped (an hour after it
- * was cloned) is cloned a fresh one on the next call.
+ * was cloned) is claimed a fresh one.
+ *
+ * Cloning the demo agent takes the API far longer than a first paint may wait, so a claim is never
+ * in front of a render: the click asks once and a 202, a refusal or a slow answer all leave the guest
+ * on the read-only demo agent until a poll finds the sandbox ready.
  */
 const sandboxes = new Map<string, SandboxEntry>();
-const sandboxInflight = new Map<string, Promise<SandboxEntry>>();
+const sandboxInflight = new Map<string, Promise<Claimed>>();
 
-async function cloneSandbox(): Promise<SandboxEntry> {
-  const { raw, mintedAt } = await provision("/v1/provision/guest-sandbox", { ttl_seconds: GUEST_TTL_SECONDS });
+/** How long one claim may hold the click. Past it the guest reads the demo agent and polls. */
+const CLAIM_WAIT_MS = 3_000;
+
+type Claimed = { ok: true; sandbox: SandboxEntry } | { ok: false };
+
+async function claimSandbox(): Promise<SandboxEntry | null> {
+  const { status, raw, mintedAt } = await provision(
+    "/v1/provision/guest-sandbox",
+    { ttl_seconds: GUEST_TTL_SECONDS },
+    CLAIM_WAIT_MS,
+  );
+  if (status === 202) return null;
   const parsed = ProvisionGuestSandboxSchema.safeParse(raw);
   if (!parsed.success) throw new PriorApiError(502, "bad_body", "the Prior API answered with an unexpected guest sandbox");
   const entry = entryOf(parsed.data, mintedAt);
   return { token: entry.token, keyId: entry.keyId, expiresAt: entry.expiresAt, ttlMs: entry.ttlMs, agentId: parsed.data.agent_id };
 }
 
-const publicSandbox = (s: GuestSandbox): GuestSandbox => ({ token: s.token, keyId: s.keyId, expiresAt: s.expiresAt, agentId: s.agentId });
-
-/** The sandbox behind this guest session, cloned on first use and reused until it is nearly spent. */
-export async function getGuestSandbox(guestId: string): Promise<GuestSandbox> {
-  const hit = sandboxes.get(guestId);
-  if (reusable(hit, Date.now())) return publicSandbox(hit);
+/** One claim per guest at a time; a failed or pending claim is retried by the next ask. */
+function beginClaim(guestId: string): Promise<Claimed> {
   const running = sandboxInflight.get(guestId);
-  if (running) return publicSandbox(await running);
-  const pending = cloneSandbox()
-    .then((sandbox) => {
+  if (running) return running;
+  const pending = claimSandbox()
+    .then<Claimed>((sandbox) => {
+      if (!sandbox) return { ok: false };
       sandboxes.set(guestId, sandbox);
       if (sandboxes.size > MAX_ENTRIES) sandboxes.delete(sandboxes.keys().next().value!);
-      return sandbox;
+      return { ok: true, sandbox };
     })
+    .catch<Claimed>(() => ({ ok: false }))
     .finally(() => sandboxInflight.delete(guestId));
   sandboxInflight.set(guestId, pending);
-  return publicSandbox(await pending);
+  return pending;
 }
 
-/** Drops a guest's sandbox after its key was refused, so the next call clones a fresh one. */
+const publicSandbox = (s: GuestSandbox): GuestSandbox => ({ token: s.token, keyId: s.keyId, expiresAt: s.expiresAt, agentId: s.agentId });
+
+/**
+ * The sandbox behind this guest session if it is ready, otherwise "warming" — and a claim is started
+ * in the background so a page that never polls still makes progress.
+ */
+export function guestSandboxState(guestId: string): GuestSandboxState {
+  const hit = sandboxes.get(guestId);
+  if (reusable(hit, Date.now())) return { state: "ready", sandbox: publicSandbox(hit) };
+  void beginClaim(guestId);
+  return { state: "warming" };
+}
+
+/** Claims a sandbox at the click, waiting only as long as a warm pool needs to answer. */
+export async function claimGuestSandbox(guestId: string): Promise<GuestSandboxState> {
+  const hit = sandboxes.get(guestId);
+  if (reusable(hit, Date.now())) return { state: "ready", sandbox: publicSandbox(hit) };
+  const claimed = await beginClaim(guestId);
+  return claimed.ok ? { state: "ready", sandbox: publicSandbox(claimed.sandbox) } : { state: "warming" };
+}
+
+/** Drops a guest's sandbox after its key was refused, so the next call claims a fresh one. */
 export function forgetGuestSandbox(guestId: string) {
   sandboxes.delete(guestId);
 }

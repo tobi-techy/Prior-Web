@@ -7,6 +7,10 @@
  * PRIOR's own guest-sandbox route is not on main yet; this file is the seam the suite runs against
  * until it is. Only the shapes and the sandbox isolation are modelled here, not PRIOR's logic.
  *
+ * Two things a real warm pool does are modelled too: a claim it has not served yet answers 202, and
+ * reads made with the console's own key see the shared demo agent. POST /__warm {"claims": n} makes
+ * the next n claims answer 202, which is how the suite proves the swap from demo to sandbox.
+ *
  * Usage: node e2e/guest/stub-prior.mjs [port]
  */
 import { createServer } from "node:http";
@@ -15,6 +19,7 @@ import { randomBytes } from "node:crypto";
 
 const PORT = Number(process.argv[2] ?? process.env.E2E_GUEST_API_PORT ?? 3111);
 const SERVICE_KEY = process.env.PRIOR_SERVICE_KEY ?? "pr_svc_console_local";
+const DEMO_KEY = process.env.PRIOR_API_KEY ?? "pr_test_console_admin";
 const TTL_SECONDS = 3600;
 
 const fixture = (name) => JSON.parse(readFileSync(new URL(`../../tests/fixtures/${name}.json`, import.meta.url), "utf8"));
@@ -55,6 +60,12 @@ function mint() {
   sandboxes.set(sandbox.token, sandbox);
   return sandbox;
 }
+
+/** The demo agent itself: what a guest reads while their own sandbox is still being built. */
+const demo = { id: "demo", agentId: "ag_demo", token: DEMO_KEY, rules: new Map(base.rules.items.map((r) => [r.id, r.status])) };
+
+/** Claims the API has accepted but not served yet, as a warm pool reports them. */
+let warmClaims = Number(process.env.E2E_GUEST_WARM_CLAIMS ?? 0);
 
 const send = (res, status, body, headers = {}) => {
   const text = JSON.stringify(body);
@@ -102,15 +113,25 @@ const server = createServer(async (req, res) => {
 
   if (path === "/__health") return send(res, 200, { ok: true, sandboxes: sandboxes.size });
 
+  if (path === "/__warm" && method === "POST") {
+    const payload = await body(req);
+    warmClaims = Number(payload.claims ?? 0);
+    return send(res, 200, { warmClaims }, noStore);
+  }
+
   if (path === "/v1/provision/guest-sandbox" && method === "POST") {
     const payload = await body(req);
     if (auth !== SERVICE_KEY) return send(res, 401, { error: { type: "unauthorized", message: "service key required" } });
     if (payload.ttl_seconds != null && !(Number(payload.ttl_seconds) > 0)) return send(res, 422, { error: { type: "bad_request", message: "ttl_seconds" } });
+    if (warmClaims > 0) {
+      warmClaims -= 1;
+      return send(res, 202, { status: "warming" }, noStore);
+    }
     const sandbox = mint();
     return send(res, 201, { token: sandbox.token, key_id: sandbox.keyId, expires_at: sandbox.expiresAt, agent_id: sandbox.agentId }, noStore);
   }
 
-  const sandbox = sandboxes.get(auth);
+  const sandbox = sandboxes.get(auth) ?? (auth === DEMO_KEY ? demo : undefined);
   if (process.env.E2E_GUEST_API_LOG) console.log(`[guest-api] ${method} ${path} sandbox=${sandbox?.id ?? "none"} token=${auth.slice(0, 18)}`);
   if (!sandbox) return send(res, 401, { error: { type: "unauthorized", message: "unknown key" } });
 

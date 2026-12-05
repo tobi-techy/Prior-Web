@@ -3,7 +3,7 @@ import { readGuest } from "@/lib/auth/guest";
 import { isMultiAuth } from "@/lib/auth/mode";
 import { getSession } from "@/lib/auth/session";
 import { PriorApiError } from "../errors";
-import { getGuestSandbox, getSessionKey } from "./session-keys";
+import { guestSandboxState, getSessionKey } from "./session-keys";
 
 /**
  * Who a Prior call is made for.
@@ -14,11 +14,14 @@ import { getGuestSandbox, getSessionKey } from "./session-keys";
  * guest:  a demo visitor with a signed guest cookie and no account. The call goes out with the key of
  *         that guest's own sandbox agent, so their writes stay off the demo agent and off everyone
  *         else's sandbox.
+ * guest_demo: the same visitor while their sandbox is still being built. The call goes out with the
+ *         console's own key and reads the shared demo agent; the proxy refuses every write.
  */
 export type Access =
   | { mode: "single"; token: string; scope: "" }
   | { mode: "multi"; token: string; scope: string; userId: string; accountId: string; agentId: string }
-  | { mode: "guest"; token: string; scope: string; guestId: string; agentId: string };
+  | { mode: "guest"; token: string; scope: string; guestId: string; agentId: string }
+  | { mode: "guest_demo"; token: string; scope: ""; guestId: string };
 
 const configured = (value: string | undefined) => (value ?? "").trim().length > 0;
 
@@ -34,8 +37,14 @@ export async function resolveAccess(): Promise<Access> {
   if (!session?.user) {
     const guest = await readGuest();
     if (!guest) throw new PriorApiError(401, "unauthorized", "Sign in to use the console");
-    const sandbox = await getGuestSandbox(guest.id);
-    return { mode: "guest", token: sandbox.token, scope: sandbox.agentId, guestId: guest.id, agentId: sandbox.agentId };
+    const sandbox = guestSandboxState(guest.id);
+    if (sandbox.state === "warming") {
+      if (!configured(process.env.PRIOR_API_KEY)) {
+        throw new PriorApiError(503, "not_configured", "PRIOR_API_KEY is not set");
+      }
+      return { mode: "guest_demo", token: process.env.PRIOR_API_KEY!, scope: "", guestId: guest.id };
+    }
+    return { mode: "guest", token: sandbox.sandbox.token, scope: sandbox.sandbox.agentId, guestId: guest.id, agentId: sandbox.sandbox.agentId };
   }
   const { readTenant } = await import("./tenant");
   const tenant = await readTenant(session.user.id);

@@ -42,6 +42,11 @@ async function load() {
   return import("@/lib/api/proxy/handle");
 }
 
+/** The click's claim: the console asks the pool once before the guest ever reads a page. */
+async function claim(guestId = "gst_1") {
+  return import("@/lib/api/server/session-keys").then((m) => m.claimGuestSandbox(guestId));
+}
+
 const req = (path: string, init?: RequestInit) => new Request(`http://console.test/api/prior${path}`, init);
 const segs = (path: string) => path.split("?")[0]!.split("/").filter(Boolean);
 const post = (path: string, body: unknown = {}) => req(path, { method: "POST", body: JSON.stringify(body) });
@@ -64,6 +69,7 @@ describe("proxy for a guest", () => {
   it("reads through the guest's own sandbox key, scoped to the sandbox agent", async () => {
     mockUpstream((url) => (url.includes("/provision/") ? propose() : ok({ window: "7d", cases: [] })));
     const { proxy } = await load();
+    await claim();
     const res = await proxy(req("/v1/overview?window=7d"), segs("/v1/overview"));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ window: "7d", cases: [] });
@@ -77,6 +83,7 @@ describe("proxy for a guest", () => {
   it("clones one sandbox per guest and none for a second read", async () => {
     mockUpstream((url) => (url.includes("/provision/") ? propose() : ok({ items: [] })));
     const { proxy } = await load();
+    await claim();
     await proxy(req("/v1/cases"), segs("/v1/cases"));
     await proxy(req("/v1/rules"), segs("/v1/rules"));
     expect(sandboxCalls()).toHaveLength(1);
@@ -85,8 +92,10 @@ describe("proxy for a guest", () => {
   it("gives two guests separate sandboxes and separate cache scopes", async () => {
     mockUpstream((url) => (url.includes("/provision/") ? propose() : ok({ items: ["shared-body"] })));
     const { proxy } = await load();
+    await claim();
     await proxy(req("/v1/cases"), segs("/v1/cases"));
     h.guest = { id: "gst_2" };
+    await claim("gst_2");
     await proxy(req("/v1/cases"), segs("/v1/cases"));
     expect(sandboxCalls()).toHaveLength(2);
     expect(bearer(dataCalls()[1]!)).toBe("Bearer pr_ses_guest_key_2");
@@ -95,6 +104,7 @@ describe("proxy for a guest", () => {
   it("allows recall and the rule gate, and sends them to the guest's own agent", async () => {
     mockUpstream((url) => (url.includes("/provision/") ? propose() : ok({ decision: "refuse", neighbours: [] })));
     const { proxy } = await load();
+    await claim();
 
     const recall = await proxy(post("/v1/recall", { subject: "SOL" }), segs("/v1/recall"));
     expect(recall.status).toBe(200);
@@ -158,10 +168,49 @@ describe("proxy for a guest", () => {
         : ok({ items: [], next_cursor: null });
     });
     const { proxy } = await load();
+    await claim();
     const res = await proxy(req("/v1/cases"), segs("/v1/cases"));
     expect(res.status).toBe(200);
     expect(sandboxCalls()).toHaveLength(2);
     expect(bearer(dataCalls()[1]!)).toBe("Bearer pr_ses_guest_key_2");
+  });
+
+  it("reads the demo agent with the console's own key while the sandbox is warming", async () => {
+    mockUpstream((url) => (url.includes("/provision/") ? new Response(JSON.stringify({ status: "warming" }), { status: 202 }) : ok({ window: "7d", cases: [] })));
+    const { proxy } = await load();
+    const res = await proxy(req("/v1/overview?window=7d"), segs("/v1/overview"));
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).not.toMatch(TOKEN);
+    expect(JSON.parse(body)).toEqual({ window: "7d", cases: [] });
+    expect(bearer(dataCalls()[0]!)).toBe(`Bearer ${ADMIN}`);
+  });
+
+  it("refuses every write while warming, including the rule gate", async () => {
+    mockUpstream((url) => (url.includes("/provision/") ? new Response(JSON.stringify({ status: "warming" }), { status: 202 }) : ok({})));
+    const { proxy } = await load();
+    for (const path of ["/v1/rules/R-14/approve", "/v1/recall", "/v1/keys"]) {
+      const res = await proxy(post(path), segs(path));
+      expect(res.status).toBe(403);
+      expect((await res.json()).error.type).toBe("guest_read_only");
+    }
+    expect(dataCalls()).toHaveLength(0);
+  });
+
+  it("swaps the demo agent for the sandbox once the pool has it, with no restart", async () => {
+    let ready = false;
+    mockUpstream((url) => {
+      if (!url.includes("/provision/")) return ok({ items: [] });
+      return ready ? propose() : new Response(JSON.stringify({ status: "warming" }), { status: 202 });
+    });
+    const { proxy } = await load();
+    await proxy(req("/v1/cases"), segs("/v1/cases"));
+    expect(bearer(dataCalls()[0]!)).toBe(`Bearer ${ADMIN}`);
+
+    ready = true;
+    await expect(claim()).resolves.toMatchObject({ state: "ready" });
+    await proxy(req("/v1/cases"), segs("/v1/cases"));
+    expect(bearer(dataCalls().at(-1)!)).toBe("Bearer pr_ses_guest_key_1");
   });
 
   it("is an ordinary 401 when there is no guest session, even with guest mode on", async () => {
