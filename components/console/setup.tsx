@@ -7,6 +7,7 @@ import { copyText } from "@/components/ui/copy";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { VenueLogo } from "@/components/ui/coin";
 import { useConsole } from "@/lib/state/console-context";
+import { useAgentName } from "@/lib/hooks/data";
 
 const AGENT_PROMPT = "Install the prior Python SDK, run prior init --agent launch-scout, then call p.recall before each trade decision and p.record after it.";
 
@@ -34,6 +35,7 @@ function CheckRow({ icon, label, state }: { icon: IconName; label: string; state
 
 /** Setup: run one command, then this page confirms the agent is connected. */
 export function Setup() {
+  const agentName = useAgentName();
   const { openPanel } = useConsole();
   const [sim, setSim] = useState(0);
   const [manual, setManual] = useState(false);
@@ -43,7 +45,7 @@ export function Setup() {
 
   return (
     <div className="stagger mx-auto max-w-[640px] py-10">
-      <h1 className="text-xl leading-7 font-medium tracking-[-0.3px] text-ink">Set up Launch scout</h1>
+      <h1 className="text-xl leading-7 font-medium tracking-[-0.3px] text-ink">Set up {agentName}</h1>
       <p className="text-sub">Run one command. This page confirms it&apos;s connected.</p>
       <div className="mt-9">
         <Step n={1} done title={<>Pick your venue<span className="ml-auto flex items-center gap-2 font-normal"><VenueLogo venue="jupiter" />Jupiter spot <button type="button" className="lnk text-sub">Change</button></span></>} />
@@ -67,7 +69,7 @@ export function Setup() {
                 <span className={`pulse ${all ? "is-g" : ""}`} />
                 {all ? "Connected. First case recorded" : "Listening for your first case"}
               </p>
-              <p className="ml-[18px] text-sub">{all ? "Launch scout is live on Jupiter spot." : "Run your agent. This page picks it up on its own."}</p>
+              <p className="ml-[18px] text-sub">{all ? `${agentName} is live on Jupiter spot.` : "Run your agent. This page picks it up on its own."}</p>
             </div>
             <CheckRow icon="key" label="API key ready" state="done" />
             <CheckRow icon="doc" label="First case recorded" state={sim > 0 ? "done" : "wait"} />

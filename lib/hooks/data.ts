@@ -22,6 +22,7 @@ import { mapGraph, mapRule, ruleIndex } from "@/lib/api/map/rules";
 import { mapSubject } from "@/lib/api/map/subjects";
 import { mapWhoAmI } from "@/lib/api/map/whoami";
 import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type OverviewRaw, type ReplayRaw, type RulesRaw, type SimilarRaw, type TraceRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched } from "@/lib/api/resources";
+import { AGENTS } from "@/lib/data/agents";
 import { CASES, caseDetailFor } from "@/lib/data/cases";
 import { CHECKBACKS } from "@/lib/data/checkbacks";
 import { SAMPLE_EVAL } from "@/lib/data/evals";
@@ -98,6 +99,16 @@ export function useOverview(range: OverviewRange = "7d"): Resource<OverviewData>
 export function useWhoAmI(): Resource<Account> {
   const live = useMapped<WhoAmIRaw, Account>(isLive ? key.whoami() : null, toAccount, { dedupingInterval: 60_000, refreshInterval: 60_000 });
   return isLive ? live : { data: undefined, isSample: true, loading: false, error: null };
+}
+
+/**
+ * The name of the agent this console is acting as: in live mode the agent behind the key (the active
+ * agent's session key in multi mode), from GET /v1/whoami; the sample agent only in sample mode.
+ */
+export function useAgentName(): string {
+  const who = useWhoAmI().data;
+  if (!isLive) return AGENTS[0]!.name;
+  return who ? who.agentName || who.agentId : "your agent";
 }
 
 export interface CasesPage {
