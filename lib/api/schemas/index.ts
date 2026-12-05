@@ -192,7 +192,9 @@ export const EvalSchema = z.object({
   synthetic: z.boolean(),
 });
 
-/* /keys */
+/* /keys. kind and expires_at are v8: session and service keys are filtered out of the list, but a
+   row still says what it is and when it dies. created_by is the console user that made it. */
+export const KeyKindSchema = z.enum(["user", "session", "service", "bootstrap"]);
 export const KeySchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -200,6 +202,9 @@ export const KeySchema = z.object({
   env: z.enum(["test", "live"]),
   scopes: z.array(z.enum(["record", "recall", "read", "admin"])),
   agent_id: z.string(),
+  kind: KeyKindSchema.optional(),
+  expires_at: ts.nullable().optional(),
+  created_by: z.string().nullable().optional(),
   created_at: ts,
   known_at: ts,
   revoked_at: ts.nullable(),

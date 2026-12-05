@@ -1,26 +1,24 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element -- venue logos */
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { finishOnboarding } from "@/app/actions/console";
 import { copyText } from "@/components/ui/copy";
+import { priorClient } from "@/lib/api/client";
+import { PriorApiError } from "@/lib/api/errors";
+import { mapCreatedKey } from "@/lib/api/map/keys";
 import { Mark } from "./mark";
 
-const TRADES = [
-  { id: "spot", name: "Spot launches", note: "New tokens on Solana DEXs" },
-  { id: "pred", name: "Prediction markets", note: "YES/NO bets that resolve" },
-  { id: "perps", name: "Perps", note: "Leveraged positions with funding" },
-  { id: "other", name: "Something else", note: "You describe it in Settings later" },
+type Step = 1 | 2 | 3;
+
+const FIRST_KEY_SCOPES = [
+  { id: "record" as const, label: "record", help: "Write Cases." },
+  { id: "recall" as const, label: "recall", help: "Read memory before a trade." },
+  { id: "read" as const, label: "read", help: "Dashboards and exports." },
+  { id: "admin" as const, label: "admin", help: "Manage keys and rules for this agent." },
 ];
-const HORIZONS = ["1h", "6h", "24h", "7d"];
-const VENUES = [
-  { id: "jup", name: "Jupiter", note: "Swap", logo: "/logos/jupiter.svg", badge: "Live", live: true, on: true },
-  { id: "jpred", name: "Jupiter Predict", note: "Prediction markets", logo: "/logos/jupiter.svg", badge: "Beta" },
-  { id: "phx", name: "Phoenix", note: "Perps", logo: "/logos/phoenix.png", badge: "Beta" },
-  { id: "custom", name: "Custom API", note: "Wrap any function" },
-];
-const HINTS = { test: "Sandbox memory. Nothing here mixes with Live Cases.", live: "Records real fills. Live Cases feed Rules and Playbooks." };
-const KEY = "pr_test_41b09e7c2d5a83f1b6e04c9a9e07";
+
+const TABS = ["Claude Code", "MCP", "Python SDK"] as const;
 
 const PROMPT = `Add Prior to this trading agent so it has memory and tracing.
 1. pip install prior-sdk and set PRIOR_API_KEY.
@@ -28,24 +26,25 @@ const PROMPT = `Add Prior to this trading agent so it has memory and tracing.
 3. After every buy, sell or skip call prior.record(case) with what the agent saw and seen_at.
 4. Wrap the Jupiter swap call with prior.adapters.jupiter.wrap so fills, slippage and fees are recorded.
 Keep my strategy logic. Prior only adds memory, rules and traces.`;
-const MCP = `{
+
+const mcp = (token: string) => `{
   "mcpServers": {
     "prior": {
       "url": "https://mcp.prior.dev",
       "headers": {
-        "Authorization": "Bearer pr_test_…"
+        "Authorization": "Bearer ${token}"
       }
     }
   }
 }`;
 
-function Check() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
+const python = (name: string) => `import os
+from prior import Prior
+
+prior = Prior(api_key=os.environ["PRIOR_API_KEY"], agent="${name}")
+
+ctx = prior.recall(token)
+prior.record(case)`;
 
 function CopyBtn({ text }: { text: string }) {
   const [done, setDone] = useState(false);
@@ -64,15 +63,53 @@ function CopyBtn({ text }: { text: string }) {
   );
 }
 
+/**
+ * First-run setup in three steps: name the agent (the server action creates the Prior account and the
+ * agent), make the first key (shown once), then wire it into an agent. Only the last two steps touch
+ * the token, and it lives in this component's state only.
+ */
 export function CreateAgent() {
-  const [step, setStep] = useState(1);
+  const router = useRouter();
+  const [step, setStep] = useState<Step>(1);
   const [name, setName] = useState("Launch scout");
-  const [trades, setTrades] = useState("spot");
-  const [mode, setMode] = useState<"test" | "live">("test");
-  const [tab, setTab] = useState("Claude Code");
-  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
-  const panel = tab === "Python SDK" ? "python" : tab === "MCP" ? "mcp" : "prompt";
-  const python = `import os\nfrom prior import Prior\n\nprior = Prior(api_key=os.environ["PRIOR_API_KEY"], agent="${slug}")\n\nctx = prior.recall(token)\nprior.record(case)`;
+  const [agentName, setAgentName] = useState("Launch scout");
+  const [keyName, setKeyName] = useState("first-key");
+  const [env, setEnv] = useState<"test" | "live">("test");
+  const [scopes, setScopes] = useState<("record" | "recall" | "read" | "admin")[]>(["record", "recall"]);
+  const [token, setToken] = useState<string | null>(null);
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Claude Code");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const createAgent = async () => {
+    const wanted = name.trim();
+    if (!wanted) return;
+    setBusy(true);
+    setErr("");
+    const res = await finishOnboarding(wanted);
+    setBusy(false);
+    if (!res.ok) return setErr(res.error);
+    setAgentName(wanted);
+    setStep(2);
+  };
+
+  const createKey = async () => {
+    if (!keyName.trim() || scopes.length === 0) return;
+    setBusy(true);
+    setErr("");
+    try {
+      const made = mapCreatedKey(await priorClient("/v1/keys", { method: "POST", body: { name: keyName.trim(), env, scopes, synthetic: false } }));
+      setToken(made.token);
+      setStep(3);
+    } catch (e) {
+      setErr(e instanceof PriorApiError ? e.plain : "The key was not created.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const slug = agentName.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "agent";
+  const snippet = tab === "MCP" ? mcp(token ?? "pr_…") : tab === "Python SDK" ? python(slug) : PROMPT;
 
   return (
     <div className="au-root light-scope">
@@ -85,7 +122,7 @@ export function CreateAgent() {
       <main className="au-wrap">
         <div className="au-stepper">
           <ol aria-label="Steps">
-            {["Agent", "Venues", "Connect"].map((s, i) => (
+            {["Agent", "Key", "Connect"].map((s, i) => (
               <li key={s} className={i + 1 === step ? "is-on" : i + 1 < step ? "is-done" : ""} aria-current={i + 1 === step ? "step" : undefined}>
                 <b>{i + 1}</b>
                 {s}
@@ -101,169 +138,128 @@ export function CreateAgent() {
               <h1 className="au-title" id="s1-title">
                 Set up your agent
               </h1>
-              <p className="au-step__sub">Each agent keeps its own Cases, Rules, Playbooks, Traces, adapters and keys.</p>
+              <p className="au-step__sub">Each agent keeps its own Cases, Rules, Playbooks, Traces, adapters and keys. You can add up to five.</p>
             </div>
             <div className="au-q">
               <label className="au-name" htmlFor="agent-name">
                 Name your agent
               </label>
-              <input className="au-input" id="agent-name" type="text" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
-            </div>
-            <fieldset className="au-q" style={{ border: 0, margin: "0 0 28px", padding: 0 }}>
-              <legend className="au-name" style={{ padding: 0, marginBottom: 10 }}>
-                What does it trade?
-              </legend>
-              <div className="au-grid">
-                {TRADES.map((t) => (
-                  <label key={t.id} className="au-opt">
-                    <input type="radio" name="trades" value={t.id} checked={trades === t.id} onChange={() => setTrades(t.id)} />
-                    <span className="au-opt__txt">
-                      <span className="au-name">{t.name}</span>
-                      <span className="au-header">{t.note}</span>
-                    </span>
-                    <span className="au-radio" />
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-            <fieldset className="au-q" style={{ border: 0, margin: "0 0 28px", padding: 0 }}>
-              <legend className="au-name" style={{ padding: 0, marginBottom: 10 }}>
-                Check back after
-              </legend>
-              <div className="au-chips">
-                {HORIZONS.map((h) => (
-                  <label key={h} className="au-chip">
-                    <input type="checkbox" defaultChecked />
-                    {h}
-                  </label>
-                ))}
-              </div>
-              <p className="au-hint">Prior revisits every trade and skip at these times to settle outcomes.</p>
-            </fieldset>
-            <div className="au-q">
-              <p className="au-name" id="mode-label">
-                Mode
-              </p>
-              <div className="au-mode">
-                <div className="au-tabs" role="radiogroup" aria-labelledby="mode-label">
-                  {(["test", "live"] as const).map((m) => (
-                    <button key={m} className="au-tab" type="button" role="radio" aria-checked={mode === m} onClick={() => setMode(m)}>
-                      {m === "live" ? <span className="au-livedot" aria-hidden="true" /> : null}
-                      {m === "test" ? "Test" : "Live"}
-                    </button>
-                  ))}
-                </div>
-                <p className="au-hint">{HINTS[mode]}</p>
-              </div>
+              <input className="au-input" id="agent-name" type="text" value={name} maxLength={40} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+              <p className="au-hint">Default is &ldquo;My agent&rdquo;. You can rename it later.</p>
             </div>
             <div className="au-actions">
-              <button className="au-btn au-btn--primary" type="button" onClick={() => setStep(2)}>
-                Continue
+              <span />
+              <button type="button" className="au-btn au-btn--primary" disabled={busy || !name.trim()} onClick={() => void createAgent()}>
+                {busy ? "Creating agent…" : "Create agent"}
               </button>
             </div>
+            {err ? (
+              <p role="alert" className="au-warn">
+                {err}
+              </p>
+            ) : null}
           </section>
-        ) : null}
-
-        {step === 2 ? (
+        ) : step === 2 ? (
           <section className="au-step" aria-labelledby="s2-title">
             <div className="au-step__head">
               <h1 className="au-title" id="s2-title">
-                Where does it execute?
+                Create your first key
               </h1>
-              <p className="au-step__sub">Prior wraps your own calls. It never holds keys or routes orders.</p>
+              <p className="au-step__sub">
+                {agentName} gets its own key. It is shown once, so copy it before you leave this page.
+              </p>
             </div>
-            <div className="au-venues">
-              {VENUES.map((v) => (
-                <label key={v.id} className="au-opt">
-                  <input type="checkbox" defaultChecked={v.on} />
-                  {v.logo ? (
-                    <span className="au-tile">
-                      <img className="au-logo" src={v.logo} alt="" />
-                    </span>
-                  ) : (
-                    <span className="au-codeglyph">
-                      <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-                        <path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                    </span>
-                  )}
-                  <span className="au-opt__txt">
-                    <span className="au-name">{v.name}</span>
-                    <span className="au-header">{v.note}</span>
-                  </span>
-                  {v.badge ? <span className={`au-badge ${v.live ? "au-badge--live" : ""}`}>{v.badge}</span> : null}
-                  <span className="au-box">
-                    <Check />
-                  </span>
-                </label>
-              ))}
+            <div className="au-q">
+              <label className="au-name" htmlFor="key-name">
+                Key name
+              </label>
+              <input className="au-input" id="key-name" type="text" value={keyName} maxLength={40} autoComplete="off" onChange={(e) => setKeyName(e.target.value)} />
+            </div>
+            <fieldset className="au-q" style={{ border: 0, margin: "0 0 28px", padding: 0 }}>
+              <legend className="au-name" style={{ padding: 0, marginBottom: 10 }}>
+                Scopes
+              </legend>
+              <div className="au-scopes">
+                {FIRST_KEY_SCOPES.map((s) => (
+                  <label key={s.id} className="au-chip au-chip--static" title={s.help} style={{ cursor: "pointer" }}>
+                    <input
+                      type="checkbox"
+                      checked={scopes.includes(s.id)}
+                      onChange={(e) => setScopes(e.target.checked ? [...scopes, s.id] : scopes.filter((x) => x !== s.id))}
+                    />{" "}
+                    {s.label}
+                  </label>
+                ))}
+              </div>
+              <p className="au-hint">admin is off by default. Add it when this key manages other keys and rules.</p>
+            </fieldset>
+            <div className="au-q">
+              <span className="au-name">Environment</span>
+              <div className="au-ltabs" role="tablist" aria-label="Key environment">
+                {(["test", "live"] as const).map((e) => (
+                  <button key={e} type="button" role="tab" aria-selected={env === e} className={`au-ltab ${env === e ? "is-on" : ""}`} onClick={() => setEnv(e)}>
+                    {e === "test" ? "Test" : "Live"}
+                  </button>
+                ))}
+              </div>
+              <p className="au-hint">{env === "test" ? "Sandbox memory. Nothing here mixes with Live Cases." : "Records real fills. Live Cases feed Rules and Playbooks."}</p>
             </div>
             <div className="au-actions au-actions--split">
-              <button className="au-btn" type="button" onClick={() => setStep(1)}>
-                Back
+              <button type="button" className="au-link" onClick={() => router.push("/console")}>
+                Skip for now
               </button>
-              <button className="au-btn au-btn--primary" type="button" onClick={() => setStep(3)}>
-                Continue
+              <button type="button" className="au-btn au-btn--primary" disabled={busy || !keyName.trim() || scopes.length === 0} onClick={() => void createKey()}>
+                {busy ? "Creating key…" : `Create ${env} key`}
               </button>
             </div>
+            {err ? (
+              <p role="alert" className="au-warn">
+                {err}
+              </p>
+            ) : null}
           </section>
-        ) : null}
-
-        {step === 3 ? (
+        ) : (
           <section className="au-step" aria-labelledby="s3-title">
             <div className="au-step__head">
               <h1 className="au-title" id="s3-title">
-                Connect {name || "your agent"}
+                Connect {agentName}
               </h1>
-              <p className="au-step__sub">One key per agent. Recall and record calls with it land in this agent&apos;s memory only.</p>
+              <p className="au-step__sub">{token ? "Your key is filled in below. It is not shown again after you leave." : "You skipped the key. Add one from the Keys screen when you are ready."}</p>
             </div>
-            <div className="au-key">
-              <p className="au-label">Test key</p>
-              <div className="au-key__row">
-                <code className="au-key__val">pr_test_41b09e…9e07</code>
-                <CopyBtn text={KEY} />
+            {token ? (
+              <div className="au-key">
+                <p className="au-label">Your key</p>
+                <div className="au-key__row">
+                  <code className="au-key__val">{token}</code>
+                  <CopyBtn text={token} />
+                </div>
+                <p className="au-warn">Copy it now. You won&apos;t see it again.</p>
               </div>
-              <p className="au-warn">Copy it now. You won&apos;t see it again.</p>
-              <div className="au-scopes">
-                <span className="au-hint">Scopes</span>
-                <span className="au-chip au-chip--static">record</span>
-                <span className="au-chip au-chip--static">recall</span>
-              </div>
-            </div>
-            <div className="au-q" style={{ marginBottom: 12 }}>
-              <p className="au-name">Paste this into your agent</p>
-            </div>
-            <div className="au-ltabs" role="tablist" aria-label="Where your agent runs">
-              {[
-                { id: "Claude Code", icon: "/logos/claude.svg" },
-                { id: "Cursor", icon: "/logos/cursor.svg" },
-                { id: "Codex", icon: "/logos/openai.svg" },
-                { id: "Python SDK", icon: "/logos/python.svg" },
-                { id: "MCP" },
-              ].map((t) => (
-                <button key={t.id} className="au-ltab" type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}>
-                  {t.icon ? <img src={t.icon} alt="" width={16} height={16} /> : <span className="au-mcpglyph" aria-hidden="true">M</span>}
-                  {t.id}
+            ) : null}
+            <div className="au-ltabs" role="tablist" aria-label="Connect with">
+              {TABS.map((t) => (
+                <button key={t} type="button" role="tab" aria-selected={tab === t} className={`au-ltab ${tab === t ? "is-on" : ""}`} onClick={() => setTab(t)}>
+                  {t}
                 </button>
               ))}
             </div>
-            <div className="au-code" role="tabpanel">
+            <div className="au-code">
               <div className="au-code__bar">
-                <span className="au-label">{panel === "prompt" ? `Setup prompt · ${tab}` : panel === "python" ? "agent.py" : "mcp.json"}</span>
-                <CopyBtn text={panel === "prompt" ? PROMPT : panel === "python" ? python : MCP} />
+                <span>{tab}</span>
+                <CopyBtn text={snippet} />
               </div>
-              <pre>{panel === "prompt" ? PROMPT : panel === "python" ? python : MCP}</pre>
+              <pre>{snippet}</pre>
             </div>
             <div className="au-actions au-actions--split">
-              <button className="au-btn" type="button" onClick={() => setStep(2)}>
+              <button type="button" className="au-btn" onClick={() => setStep(2)}>
                 Back
               </button>
-              <Link className="au-btn au-btn--primary" href="/onboarding/ready">
-                Go to agent
-              </Link>
+              <button type="button" className="au-btn au-btn--primary" onClick={() => router.push("/console")}>
+                Go to Overview
+              </button>
             </div>
           </section>
-        ) : null}
+        )}
       </main>
     </div>
   );

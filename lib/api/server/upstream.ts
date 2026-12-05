@@ -2,21 +2,42 @@ import "server-only";
 import { errorFrom, PriorApiError } from "../errors";
 import { policyFor } from "../proxy/policy";
 import type { Transport } from "../transport";
-import { cached, invalidateAll, type Entry } from "./cache";
+import { cached, invalidate, type Entry } from "./cache";
 
 /**
- * Server-only access to the Prior API. Holds PRIOR_API_URL and PRIOR_API_KEY, which never leave the server.
- * Node's fetch (undici) keeps connections alive by default, so repeated calls reuse sockets.
+ * Server-only access to the Prior API. Tokens never leave the server: single-tenant mode sends
+ * PRIOR_API_KEY, multi-tenant mode sends the caller's short-lived session key, and provision calls
+ * send PRIOR_SERVICE_KEY. Node's fetch (undici) keeps connections alive by default.
  */
 const GET_TIMEOUT_MS = Number(process.env.PRIOR_API_TIMEOUT_MS) || 30_000;
 const POST_TIMEOUT_MS = Number(process.env.PRIOR_API_POST_TIMEOUT_MS) || 15_000;
 const RETRIES = 2;
 const RETRYABLE = new Set([502, 503, 504]);
 
+const apiUrl = () => (process.env.PRIOR_API_URL ?? "").replace(/\/$/, "");
+
+/** Single-tenant access for local dev and e2e: PRIOR_API_URL and PRIOR_API_KEY. */
 export function upstreamConfig(): { url: string; key: string } | null {
-  const url = (process.env.PRIOR_API_URL ?? "").replace(/\/$/, "");
+  const url = apiUrl();
   const key = process.env.PRIOR_API_KEY ?? "";
   return url && key ? { url, key } : null;
+}
+
+/** Provision access: PRIOR_API_URL and PRIOR_SERVICE_KEY (scope "provision", no trading data). */
+export function provisionConfig(): { url: string; key: string } | null {
+  const url = apiUrl();
+  const key = process.env.PRIOR_SERVICE_KEY ?? "";
+  return url && key ? { url, key } : null;
+}
+
+export interface CallOptions {
+  method?: "GET" | "POST";
+  body?: string;
+  signal?: AbortSignal;
+  /** Bearer token; defaults to PRIOR_API_KEY (single-tenant mode). */
+  token?: string;
+  /** Cache namespace, the agent id in multi-tenant mode. Reads never cross a scope. */
+  scope?: string;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -27,9 +48,10 @@ const isTimeout = (e: unknown) => e instanceof DOMException && (e.name === "Time
  * 502/503/504; a timeout is not retried, since a slow endpoint would only be asked again.
  * Throws PriorApiError for config, network and timeout failures.
  */
-export async function upstream(path: string, init: { method?: "GET" | "POST"; body?: string; signal?: AbortSignal } = {}): Promise<Response> {
-  const config = upstreamConfig();
-  if (!config) throw new PriorApiError(503, "not_configured", "PRIOR_API_URL and PRIOR_API_KEY are not set");
+export async function upstream(path: string, init: CallOptions = {}): Promise<Response> {
+  const url = apiUrl();
+  const token = init.token ?? process.env.PRIOR_API_KEY ?? "";
+  if (!url || !token) throw new PriorApiError(503, "not_configured", "PRIOR_API_URL and an API key are not set");
   const method = init.method ?? "GET";
   const attempts = method === "GET" ? RETRIES + 1 : 1;
   let last: unknown;
@@ -37,10 +59,10 @@ export async function upstream(path: string, init: { method?: "GET" | "POST"; bo
     const timeout = AbortSignal.timeout(method === "GET" ? GET_TIMEOUT_MS : POST_TIMEOUT_MS);
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     try {
-      const res = await fetch(`${config.url}${path}`, {
+      const res = await fetch(`${url}${path}`, {
         method,
         headers: {
-          Authorization: `Bearer ${config.key}`,
+          Authorization: `Bearer ${token}`,
           Accept: "application/json",
           ...(init.body !== undefined ? { "Content-Type": "application/json" } : {}),
         },
@@ -68,19 +90,20 @@ async function toEntry(res: Response): Promise<Entry> {
 }
 
 /**
- * A read (path with query) through the shared server cache, or a write straight through.
- * A successful write clears cached reads, since approve, revoke and create change what they show.
+ * A read (path with query) through the caller's cache scope, or a write straight through.
+ * A successful write drops that scope's cached reads, since it changes what they show.
  */
-export async function call(path: string, init: { method?: "GET" | "POST"; body?: string; signal?: AbortSignal } = {}): Promise<Entry> {
+export async function call(path: string, init: CallOptions = {}): Promise<Entry> {
   const method = init.method ?? "GET";
+  const scope = init.scope ?? "";
   if (method === "POST") {
     const entry = await toEntry(await upstream(path, init));
-    if (entry.status < 300) invalidateAll();
+    if (entry.status < 300) invalidate(scope);
     return entry;
   }
   const freshMs = policyFor("GET", path.split("?")[0]!)?.freshMs ?? 0;
   // A shared read is not tied to one viewer's request, so their abort does not cancel it for others.
-  return cached(path, freshMs, async () => toEntry(await upstream(path, freshMs > 0 ? {} : { signal: init.signal })));
+  return cached(scope, path, freshMs, async () => toEntry(await upstream(path, freshMs > 0 ? { ...init, signal: undefined } : init)));
 }
 
 /** Server transport for React Server Components: same contract as the browser one, no proxy hop. */

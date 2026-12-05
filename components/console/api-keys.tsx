@@ -6,10 +6,10 @@ import { Gate } from "@/components/data/screen-state";
 import { priorClient } from "@/lib/api/client";
 import { isLive } from "@/lib/api/config";
 import { PriorApiError } from "@/lib/api/errors";
-import { mapKey, parseKeyCreated } from "@/lib/api/map/keys";
+import { mapCreatedKey } from "@/lib/api/map/keys";
 import { key as resourceKey } from "@/lib/api/resources";
 import { Badge } from "@/components/ui/badge";
-import { ScopeChip, SampleChip } from "@/components/ui/chip";
+import { Chip, ScopeChip, SampleChip } from "@/components/ui/chip";
 import { CopyButton } from "@/components/ui/copy-id";
 import { Icon } from "@/components/ui/icon";
 import { SlideOver } from "@/components/ui/slide-over";
@@ -89,8 +89,9 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
       setBusy(true);
       setErr("");
       try {
-        const made = parseKeyCreated(await priorClient("/v1/keys", { method: "POST", body: { name: form.name.trim(), env: form.env, scopes: form.scopes, synthetic: false } }));
-        setCreated({ full: made.token, row: mapKey(made, null) });
+        const made = mapCreatedKey(await priorClient("/v1/keys", { method: "POST", body: { name: form.name.trim(), env: form.env, scopes: form.scopes, synthetic: false } }));
+        // The token is held in memory for this panel only; the row carries prefix and last4, never the token.
+        setCreated({ full: made.token, row: made.row });
         await mutate(resourceKey.keys());
       } catch (e) {
         setErr(e instanceof PriorApiError ? e.plain : "The key was not created.");
@@ -100,7 +101,7 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
       return;
     }
     const full = `pr_${form.env}_8c1e${"0123456789abcdef".repeat(2).slice(0, 28)}`;
-    setCreated({ full, row: { id: `k${keys.length}`, name: form.name.trim(), env: form.env, last4: full.slice(-4), scopes: form.scopes, lastUsedMin: null, lastUsedAt: null, createdBy: "tobi@", created: "3 Dec" } });
+    setCreated({ full, row: { id: `k${keys.length}`, name: form.name.trim(), kind: "user", env: form.env, last4: full.slice(-4), scopes: form.scopes, lastUsedMin: null, lastUsedAt: null, createdBy: "tobi@", created: "3 Dec" } });
   };
   /** POST /v1/keys/{id}/revoke in live mode; local in sample mode. */
   const revoke = async (k: ApiKey) => {
@@ -142,6 +143,7 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
             <tr>
               <th>Name</th>
               <th>Key</th>
+              <th>Type</th>
               <th>
                 Scopes
                 <Tooltip text="A read key gets 403 on POST /v1/cases. A revoked key gets 401." />
@@ -164,6 +166,9 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
                     <span className={`inline-flex items-center gap-1 font-mono text-xs ${k.revoked ? "text-sub line-through decoration-strong" : "text-ink"}`}>
                       {k.prefix ? `${k.prefix}••••` : `${pre}••••••••${k.last4}`}
                     </span>
+                  </td>
+                  <td>
+                    <Chip className={k.kind === "user" ? "" : "text-sub"}>{k.kind}</Chip>
                   </td>
                   <td>
                     <span className="inline-flex gap-1">
@@ -209,7 +214,7 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
             </div>
             <div>
               <button type="button" className="btn btn-ink" onClick={close}>
-                Done
+                I saved it
               </button>
             </div>
           </div>

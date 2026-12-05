@@ -3,10 +3,11 @@ import "server-only";
 /**
  * In-process stale-while-revalidate cache for Prior API reads.
  *
- * Every console viewer reads with the same server key, so one answer serves them all. A fresh entry
- * is returned as is; a stale one is returned at once while a single background call refreshes it;
- * concurrent misses for one path share a single upstream call. This keeps slow endpoints (overview
- * replays every case) from blocking page loads or stampeding the API.
+ * Every entry lives in one agent's namespace (`scope`), because in multi-tenant mode each request
+ * reads with that agent's session key: one agent's cached body must never answer another's.
+ * A fresh entry is returned as is; a stale one is returned at once while a single background call
+ * refreshes it; concurrent misses for one path share a single upstream call. This keeps slow
+ * endpoints (overview replays every case) from blocking page loads or stampeding the API.
  */
 export interface Entry {
   status: number;
@@ -21,6 +22,8 @@ const STALE_MS = 10 * 60_000;
 
 const entries = new Map<string, Entry>();
 const inflight = new Map<string, Promise<Entry>>();
+
+const keyOf = (scope: string, k: string) => `${scope}\u0000${k}`;
 
 function remember(k: string, e: Entry) {
   entries.delete(k);
@@ -41,22 +44,34 @@ function load(k: string, fetcher: () => Promise<Entry>): Promise<Entry> {
   return p;
 }
 
-/** Reads `k` through the cache. `freshMs` 0 bypasses it entirely. */
-export async function cached(k: string, freshMs: number, fetcher: () => Promise<Entry>): Promise<Entry> {
+/** Reads `k` in `scope` through the cache. `freshMs` 0 bypasses it entirely. */
+export async function cached(scope: string, k: string, freshMs: number, fetcher: () => Promise<Entry>): Promise<Entry> {
   if (freshMs <= 0) return fetcher();
-  const hit = entries.get(k);
+  const id = keyOf(scope, k);
+  const hit = entries.get(id);
   const age = hit ? Date.now() - hit.at : Infinity;
   if (hit && age < freshMs) return hit;
   if (hit && age < freshMs + STALE_MS) {
-    load(k, fetcher).catch(() => {}); // refresh in the background; keep serving the stale answer
+    load(id, fetcher).catch(() => {}); // refresh in the background; keep serving the stale answer
     return hit;
   }
-  return load(k, fetcher);
+  return load(id, fetcher);
 }
 
-/** Drops every cached read, e.g. after a write that changes them (approve, revoke). */
+/** Drops every cached read in one scope (after that agent's write), or all scopes when none is given. */
+export function invalidate(scope?: string) {
+  if (scope === undefined) {
+    entries.clear();
+    return;
+  }
+  const prefix = `${scope}\u0000`;
+  for (const k of [...entries.keys()]) if (k.startsWith(prefix)) entries.delete(k);
+  for (const k of [...inflight.keys()]) if (k.startsWith(prefix)) inflight.delete(k);
+}
+
+/** Drops every cached read, e.g. after a write in single-tenant mode. */
 export function invalidateAll() {
-  entries.clear();
+  invalidate();
 }
 
 /** For tests. */

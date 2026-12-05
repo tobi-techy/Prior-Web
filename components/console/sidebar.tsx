@@ -2,16 +2,29 @@
 
 /* eslint-disable @next/next/no-img-element -- small local venue logos */
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
+import { createNewAgent, revokeCachedSessionKeys, switchAgent } from "@/app/actions/console";
 import { Icon } from "@/components/ui/icon";
 import { isLive } from "@/lib/api/config";
 import { Kbd } from "@/components/ui/kbd";
+import { AGENT_LIMIT } from "@/lib/agents";
+import { authClient } from "@/lib/auth/client";
 import { AGENTS } from "@/lib/data/agents";
 import { DEV_NAV, NAV, type NavItem } from "@/lib/nav";
 import { useConsole } from "@/lib/state/console-context";
 import { useThemeMode } from "./theme-toggle";
 import { useDismiss } from "./use-dismiss";
+
+export interface SidebarAgent {
+  id: string;
+  name: string;
+}
+
+export interface SidebarUser {
+  name: string | null;
+  email: string | null;
+}
 
 function NavLink({ item, active }: { item: NavItem; active: boolean }) {
   return (
@@ -28,93 +41,205 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
   );
 }
 
-export function Sidebar() {
-  const path = usePathname();
-  const { setPaletteOpen } = useConsole();
+/**
+ * The agent switcher: every agent on the signed-in user's account, switching the one the console acts
+ * as. Single-tenant mode (local dev, e2e) has no account, so it keeps the sample agent's name and menu.
+ */
+function AgentSwitcher({ agents, activeAgentId }: { agents: SidebarAgent[]; activeAgentId: string | null }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
-  const [appearOpen, setAppearOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => {
     setOpen(false);
-    setAppearOpen(false);
+    setAdding(false);
+    setErr("");
   }, []);
   useDismiss(ref, open, close);
-  const theme = useThemeMode();
-  // Live: the API has no endpoint that names the key's agent yet (see the gap spec), so no sample name is shown.
-  const agent = isLive ? { ...AGENTS[0]!, name: "This agent" } : AGENTS[0]!;
+
+  const live = agents.length > 0;
+  const active = agents.find((a) => a.id === activeAgentId) ?? agents[0];
+  const label = live ? (active?.name ?? agents[0]!.name) : isLive ? "This agent" : AGENTS[0]!.name;
+  const full = agents.length >= AGENT_LIMIT;
+
+  const pick = async (id: string) => {
+    if (id === activeAgentId) return close();
+    setBusy(true);
+    setErr("");
+    const res = await switchAgent(id);
+    setBusy(false);
+    if (!res.ok) return setErr(res.error);
+    close();
+    router.refresh();
+  };
+
+  const create = async () => {
+    if (!name.trim()) return;
+    setBusy(true);
+    setErr("");
+    const res = await createNewAgent(name);
+    setBusy(false);
+    if (!res.ok) return setErr(res.error);
+    setName("");
+    close();
+    router.refresh();
+  };
 
   return (
-    <aside className="relative flex min-h-0 flex-col gap-0.5 border-r border-ln bg-[var(--side)] px-2.5 py-3" aria-label="Console">
-      <div ref={ref} className="relative">
-        <button
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-          className={`flex h-8 w-full items-center gap-2 rounded-md px-2 font-medium text-ink hover:bg-soft ${open ? "bg-soft" : ""}`}
-        >
-          <i className="grid size-[18px] flex-none place-items-center rounded-[5px] border border-ln bg-surface">
-            <img src={agent.logo} alt="" width={12} height={12} />
-          </i>
-          {agent.name}
-          <Icon name="down" size={14} className="ml-auto text-sub" />
-        </button>
-        {open ? (
-          <div role="menu" className="pop top-10 right-[-30px] left-0">
-            {(isLive ? [agent] : AGENTS).map((a, i) => (
-              <button key={a.id} type="button" role="menuitem" className={`mi ${i === 0 ? "bg-soft" : ""}`}>
-                <img src={a.logo} alt="" width={16} height={16} className="rounded-full" />
-                {a.name}
-                {i === 0 ? <Icon name="check" size={14} className="ck" /> : null}
-              </button>
-            ))}
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Agent: ${label}`}
+        onClick={() => setOpen((o) => !o)}
+        className={`flex h-8 w-full items-center gap-2 rounded-md px-2 font-medium text-ink hover:bg-soft ${open ? "bg-soft" : ""}`}
+      >
+        <i className="grid size-[18px] flex-none place-items-center rounded-[5px] border border-ln bg-surface">
+          <img src={AGENTS[0]!.logo} alt="" width={12} height={12} />
+        </i>
+        <span className="truncate">{label}</span>
+        <Icon name="down" size={14} className="ml-auto text-sub" />
+      </button>
+      {open ? (
+        <div role="menu" className="pop top-10 right-[-30px] left-0">
+          {live
+            ? agents.map((a) => (
+                <button key={a.id} type="button" role="menuitemradio" aria-checked={a.id === activeAgentId} className={`mi ${a.id === activeAgentId ? "bg-soft" : ""}`} disabled={busy} onClick={() => void pick(a.id)}>
+                  <img src={AGENTS[0]!.logo} alt="" width={16} height={16} className="rounded-full" />
+                  <span className="truncate">{a.name}</span>
+                  {a.id === activeAgentId ? <Icon name="check" size={14} className="ck" /> : null}
+                </button>
+              ))
+            : (isLive ? [{ id: "this", name: label, logo: AGENTS[0]!.logo }] : AGENTS).map((a) => (
+                <button key={a.id} type="button" role="menuitemradio" aria-checked={a.id === (isLive ? "this" : AGENTS[0]!.id)} className={`mi ${a.id === (isLive ? "this" : AGENTS[0]!.id) ? "bg-soft" : ""}`}>
+                  <img src={a.logo} alt="" width={16} height={16} className="rounded-full" />
+                  {a.name}
+                  {a.id === (isLive ? "this" : AGENTS[0]!.id) ? <Icon name="check" size={14} className="ck" /> : null}
+                </button>
+              ))}
+          {live ? (
+            <div className="p-1">
+              {adding ? (
+                <form
+                  className="flex flex-col gap-1.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void create();
+                  }}
+                >
+                  <input
+                    className="h-7 w-full rounded-md border border-ln bg-surface px-2 text-sm text-ink"
+                    aria-label="New agent name"
+                    placeholder="My agent"
+                    value={name}
+                    maxLength={40}
+                    autoFocus
+                    onChange={(e) => setName(e.target.value)}
+                  />
+                  <button type="submit" className="btn w-full justify-center" disabled={busy || !name.trim()}>
+                    {busy ? "Creating…" : "Create agent"}
+                  </button>
+                </form>
+              ) : (
+                <button type="button" role="menuitem" className="btn w-full justify-center" disabled={full} title={full ? `One account holds ${AGENT_LIMIT} agents` : undefined} onClick={() => setAdding(true)}>
+                  + New agent
+                </button>
+              )}
+              {full && !adding ? <p className="px-1 pt-1 text-xs text-sub">{AGENT_LIMIT} of {AGENT_LIMIT} agents used</p> : null}
+            </div>
+          ) : (
             <div className="p-1">
               <Link href="/onboarding" className="btn w-full justify-center" onClick={close}>
                 + Create agent
               </Link>
             </div>
-            <hr />
-            <Link href="/console/settings" role="menuitem" className="mi text-tx" onClick={close}>
-              Settings
-            </Link>
-            <Link href="/console/usage" role="menuitem" className="mi text-tx" onClick={close}>
-              Usage
-            </Link>
-            <button type="button" role="menuitem" className="mi text-tx">
-              Invite members
+          )}
+          {err ? (
+            <p role="alert" className="px-2 py-1 text-xs text-loss">
+              {err}
+            </p>
+          ) : null}
+          <hr />
+          <Link href="/console/settings" role="menuitem" className="mi text-tx" onClick={close}>
+            Settings
+          </Link>
+          <Link href="/console/usage" role="menuitem" className="mi text-tx" onClick={close}>
+            Usage
+          </Link>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Name, email and Sign out. Signing out revokes this user's session keys before the cookie is dropped. */
+function AccountMenu({ user }: { user: SidebarUser | null }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(ref, open, close);
+  const name = user?.name || user?.email || "Tobiloba Omotade";
+  const initial = (name.trim()[0] ?? "T").toUpperCase();
+
+  const signOut = async () => {
+    setBusy(true);
+    await revokeCachedSessionKeys();
+    await authClient.signOut();
+    close();
+    router.push("/sign-in");
+    router.refresh();
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Account: ${name}`} className="flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-tx hover:bg-soft" onClick={() => setOpen((o) => !o)}>
+        <span className="size-5 flex-none rounded-full bg-ink text-center text-xs leading-5 font-medium text-on-ink">{initial}</span>
+        <span className="truncate">{name}</span>
+        <span className="ml-auto font-mono text-xs text-sub">⋯</span>
+      </button>
+      {open ? (
+        <div role="menu" className="pop bottom-full left-0 mb-1 min-w-full">
+          <div className="px-2 py-1.5">
+            <b className="block truncate text-sm font-medium text-ink">{name}</b>
+            {user?.email && user.email !== name ? <span className="block truncate text-xs text-sub">{user.email}</span> : null}
+          </div>
+          <hr />
+          <Link href="/console/settings" role="menuitem" className="mi text-tx" onClick={close}>
+            Account settings
+          </Link>
+          {user ? (
+            <button type="button" role="menuitem" className="mi text-tx" disabled={busy} onClick={() => void signOut()}>
+              {busy ? "Signing out…" : "Sign out"}
             </button>
-            <div className="relative">
-              <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={appearOpen} className="mi text-tx" onClick={() => setAppearOpen((o) => !o)}>
-                Appearance
-                <span className="ck font-mono text-xs text-sub">{theme.name}</span>
-              </button>
-              {appearOpen ? (
-                <div role="menu" aria-label="Appearance" className="pop top-[-4px] left-[calc(100%+8px)] min-w-40">
-                  {theme.modes.map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={theme.mode === m}
-                      className={`mi ${theme.mode === m ? "font-medium" : ""}`}
-                      onClick={(e) => {
-                        theme.setMode(m, e.currentTarget);
-                        close();
-                      }}
-                    >
-                      {theme.names[m]}
-                      <Icon name="check" size={14} className={`ck ${theme.mode === m ? "" : "invisible"}`} />
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            <Link href="/sign-in" role="menuitem" className="mi text-tx">
+          ) : (
+            <Link href="/sign-in" role="menuitem" className="mi text-tx" onClick={close}>
               Log out
             </Link>
-          </div>
-        ) : null}
-      </div>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | null; agents: SidebarAgent[]; activeAgentId: string | null }) {
+  const path = usePathname();
+  const { setPaletteOpen } = useConsole();
+  const [appearOpen, setAppearOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useCallback(() => setAppearOpen(false), []);
+  useDismiss(ref, appearOpen, close);
+  const theme = useThemeMode();
+
+  return (
+    <aside className="relative flex min-h-0 flex-col gap-0.5 border-r border-ln bg-[var(--side)] px-2.5 py-3" aria-label="Console">
+      <AgentSwitcher agents={agents} activeAgentId={activeAgentId} />
 
       <button
         type="button"
@@ -151,11 +276,34 @@ export function Sidebar() {
           Docs
           <span className="ml-auto font-mono text-xs text-sub">↗</span>
         </a>
-        <button type="button" className="flex h-[30px] items-center gap-2 rounded-md px-2 text-tx hover:bg-soft" aria-label="Account: Tobiloba Omotade">
-          <span className="size-5 flex-none rounded-full bg-ink text-center text-xs leading-5 font-medium text-on-ink">T</span>
-          Tobiloba Omotade
-          <span className="ml-auto font-mono text-xs text-sub">⋯</span>
-        </button>
+        <div ref={ref} className="relative">
+          <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={appearOpen} className="flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-tx hover:bg-soft" onClick={() => setAppearOpen((o) => !o)}>
+            <Icon name="moon" />
+            Appearance
+            <span className="ml-auto font-mono text-xs text-sub">{theme.name}</span>
+          </button>
+          {appearOpen ? (
+            <div role="menu" aria-label="Appearance" className="pop bottom-full left-0 mb-1 min-w-40">
+              {theme.modes.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={theme.mode === m}
+                  className={`mi ${theme.mode === m ? "font-medium" : ""}`}
+                  onClick={(e) => {
+                    theme.setMode(m, e.currentTarget);
+                    close();
+                  }}
+                >
+                  {theme.names[m]}
+                  <Icon name="check" size={14} className={`ck ${theme.mode === m ? "" : "invisible"}`} />
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+        <AccountMenu user={user} />
       </div>
     </aside>
   );
