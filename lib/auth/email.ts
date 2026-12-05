@@ -3,7 +3,6 @@
  * each message to a file so a link can be followed without an inbox. Nothing prints a link or a
  * token to a log line.
  */
-import { appendFile } from "node:fs/promises";
 import { Resend } from "resend";
 
 export interface EmailMessage {
@@ -53,10 +52,17 @@ export function resendSender(apiKey: string, from: string): EmailSender {
   };
 }
 
-/** Appends one JSON line per message. Used with EMAIL_TRANSPORT=file in local dev and e2e. */
+/**
+ * Appends one JSON line per message. Used with EMAIL_TRANSPORT=file in local dev and e2e, so it is
+ * the only part of email that touches the filesystem, and it loads that lazily: a Workers deploy
+ * never reaches this path and never bundles it.
+ */
 export function fileSender(path: string): EmailSender {
   return {
     async send(message) {
+      const { appendFile } = await import("node:fs/promises").catch(() => {
+        throw new Error("EMAIL_TRANSPORT=file needs a local filesystem; set RESEND_API_KEY in production");
+      });
       await appendFile(path, `${JSON.stringify({ at: new Date().toISOString(), ...message })}\n`, "utf8");
     },
   };

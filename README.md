@@ -50,6 +50,7 @@ In sample mode screens show a dashed **Sample data** chip. In live mode there is
 - `middleware.ts` gates `/console`, `/onboarding` and `/api/prior`: without a session cookie console pages redirect to `/sign-in?next=...` and the proxy answers `401`. The cookie is only checked there; `requireConsoleAccess()` in the console layout validates it against the database.
 - The schema is `db/schema.ts`, migrated by `pnpm exec drizzle-kit generate` into `db/migrations`. `pnpm test` applies those migrations to an in-process Postgres (PGlite) and runs a full magic-link sign-in, so a schema change that Better Auth cannot write to fails in CI without a database service.
 - Limits are 5 links per address per hour and 20 per client IP per hour. Both counters are in memory, so a second instance keeps its own.
+- Nothing in the auth stack assumes a long-lived Node process: `db/index.ts` connects on first use, reads `DATABASE_URL` then, and takes `prepare: false` / `fetch_types: false` / `max: 5` so the same code runs against a transaction pooler or a Workers deploy behind Hyperdrive. There the connection string arrives as a binding rather than an environment variable, so hand it over once per request with `setDatabaseUrl(() => env.HYPERDRIVE.connectionString)`. `EMAIL_TRANSPORT=file` is the one filesystem path, and it loads `node:fs` only when it actually sends.
 
 ## How live data flows
 
