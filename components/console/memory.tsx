@@ -12,7 +12,10 @@ import { PLAYBOOK_COUNT, RULE_COUNT } from "@/lib/data/rules";
 import { useRules } from "@/lib/hooks/data";
 import { useConsole } from "@/lib/state/console-context";
 import type { Rule } from "@/lib/types";
+import { evidenceWords } from "@/lib/evidence";
+import { useViewMode } from "@/lib/view-mode";
 import { MemoryGraph } from "./memory-graph";
+import { ViewModeToggle } from "./view-mode-toggle";
 
 type State = "all" | "review" | "active" | "paused";
 type Scope = "all" | "Personal" | "Network";
@@ -20,6 +23,7 @@ const COLS = "grid grid-cols-[56px_minmax(160px,1fr)_88px_104px_96px_170px_72px_
 
 function Row({ r, onOpen, done, onDecide }: { r: Rule; onOpen: () => void; done?: string; onDecide: (msg: string) => void }) {
   const fires = r.fires7d.reduce((a, b) => a + b, 0);
+  const { dev } = useViewMode();
   return (
     <div
       role="button"
@@ -39,9 +43,15 @@ function Row({ r, onOpen, done, onDecide }: { r: Rule; onOpen: () => void; done?
         <SparkBars values={r.fires7d} label={`${r.status === "proposed" ? "Seen" : "Fired"} ${fires} times over 7 days`} />
         {r.status === "proposed" ? `seen ${fires}` : r.firesTotal}
       </span>
-      <span className="font-mono text-xs whitespace-nowrap text-sub">
-        n={r.n} · 95% CI {r.ci[0].toFixed(2).replace("-", "−")}–{r.ci[1].toFixed(2)}
-      </span>
+      {dev ? (
+        <span className="font-mono text-xs whitespace-nowrap text-sub">
+          n={r.n} · 95% CI {r.ci[0].toFixed(2).replace("-", "−")}–{r.ci[1].toFixed(2)}
+        </span>
+      ) : (
+        <span className="text-xs whitespace-nowrap text-sub">
+          <span className="text-tx">{evidenceWords(r.fdr).label}</span> · <span className="font-mono">{r.n}</span> cases
+        </span>
+      )}
       <span className={`justify-self-end text-right font-mono text-xs ${r.savedUsd ? "font-medium text-win" : "text-sub"}`}>{r.savedUsd ? `$${r.savedUsd}` : "—"}</span>
       <span className="flex justify-end gap-1.5 justify-self-end" onClick={(e) => e.stopPropagation()}>
         {r.status === "proposed" ? (
@@ -103,12 +113,18 @@ export function Memory() {
       </section>
       <div className="mb-2.5 flex flex-wrap items-center gap-2">
         <Tabs label="Memory type" value={type} onChange={setType} items={[{ id: "rules", label: "Rules · 12" }, { id: "playbooks", label: "Playbooks · 4" }]} />
-        <span className="ml-auto">
+        <span className="ml-auto flex flex-wrap items-center gap-2">
+          <ViewModeToggle />
           <Tabs label="View" value={view} onChange={setView} items={[{ id: "list", label: "List" }, { id: "graph", label: "Graph" }]} />
         </span>
       </div>
       {view === "graph" ? (
-        <MemoryGraph rules={rules} onOpen={(id) => openPanel("rule", id)} />
+        <>
+          <p className="mb-2.5 text-sub">
+            Each dot is something Prior remembers. Coloured rings are the signals it reads, filled dots are rules, squares are playbooks, and small dots are the trades that taught them. Bigger means more evidence.
+          </p>
+          <MemoryGraph onOpen={(kind, id) => openPanel(kind, id)} />
+        </>
       ) : type === "playbooks" ? (
         <div className="card px-6 py-10 text-center">
           <p className="h">Playbooks are consolidated weekly</p>
