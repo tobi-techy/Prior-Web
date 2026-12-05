@@ -76,7 +76,8 @@ describe("proxy for a guest", () => {
     expect(sandboxCalls()).toHaveLength(1);
     expect(sandboxCalls()[0]!.url).toBe(`${API}/v1/provision/guest-sandbox`);
     expect(bearer(sandboxCalls()[0]!)).toBe(`Bearer ${SERVICE}`);
-    expect(JSON.parse(String(sandboxCalls()[0]!.init.body))).toEqual({ ttl_seconds: 3600 });
+    expect(sandboxCalls()[0]!.init.method).toBe("POST");
+    expect(JSON.parse(String(sandboxCalls()[0]!.init.body))).toEqual({});
     expect(bearer(dataCalls()[0]!)).toBe("Bearer pr_ses_guest_key_1");
   });
 

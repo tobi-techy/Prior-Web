@@ -57,8 +57,8 @@ test("sign-in sends a guest to a live Overview inside the budget", async ({ page
 
 test("a guest whose sandbox is still being built reads the demo and swaps it in on its own", async ({ page, request }) => {
   const api = Number(process.env.E2E_GUEST_API_PORT ?? 3111);
-  // The click's claim is the one the pool has not served yet: the console must not wait on it.
-  await request.post(`http://127.0.0.1:${api}/__warm`, { data: { claims: 1 } });
+  // The click's claim is the one the pool makes it wait for: a 202, not a key.
+  await request.post(`http://127.0.0.1:${api}/__build`, { data: { claims: 1 } });
 
   const ms = await enterAsGuest(page);
   expect(ms, "guest to Overview while warming").toBeLessThan(BUDGET_MS);
@@ -82,14 +82,13 @@ test("the landing hero's live-console button reaches the same console", async ({
   await expectBanner(page);
 });
 
-test("Keys shows the demo agent's keys and refuses to create another", async ({ page }) => {
+test("Keys shows a guest no keys at all, and no way to make one", async ({ page }) => {
   await enterAsGuest(page);
   await page.goto(`${BASE}/console/keys`);
-  const create = page.getByRole("button", { name: "Create key" });
-  await expect(create).toBeDisabled();
-  await expect(create).toHaveAttribute("title", "Sign in to do this");
-  await expect(page.getByText("These keys belong to the demo agent.")).toBeVisible();
-  await expect(page.getByText("console e2e admin")).toBeVisible();
+  await expect(page.getByText("Your copy has no keys of its own")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create key" })).toHaveCount(0);
+  // The API hides guest keys from the list, so the demo agent's own keys never appear here.
+  await expect(page.getByText("console e2e admin")).toHaveCount(0);
   await expectBanner(page);
 });
 

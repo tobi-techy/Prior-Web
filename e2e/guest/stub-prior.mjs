@@ -4,12 +4,14 @@
  * captured in tests/fixtures. Rule decisions land in that sandbox's own overlay, so an approval in
  * one guest's console never shows in another's.
  *
- * PRIOR's own guest-sandbox route is not on main yet; this file is the seam the suite runs against
- * until it is. Only the shapes and the sandbox isolation are modelled here, not PRIOR's logic.
+ * The claim contract is PRIOR#102's: 201 with the key when a prepared sandbox is claimed, and 202
+ * {agent_id, status: "building", poll_after_ms} when the pool is empty, which the console polls at
+ * GET /v1/provision/guest-sandbox/{agent_id} until it answers 201 (or 409 if another claim took it).
+ * Reads made with the console's own key see the shared demo agent. The pool is warm by default, so a
+ * claim answers 201 at once; POST /__build {"claims": n} makes the next n claims answer 202 and finish
+ * building after BUILD_MS — which is how the suite proves the swap from demo to sandbox.
  *
- * Two things a real warm pool does are modelled too: a claim it has not served yet answers 202, and
- * reads made with the console's own key see the shared demo agent. POST /__warm {"claims": n} makes
- * the next n claims answer 202, which is how the suite proves the swap from demo to sandbox.
+ * Only the shapes and the sandbox isolation are modelled, not PRIOR's logic.
  *
  * Usage: node e2e/guest/stub-prior.mjs [port]
  */
@@ -64,8 +66,13 @@ function mint() {
 /** The demo agent itself: what a guest reads while their own sandbox is still being built. */
 const demo = { id: "demo", agentId: "ag_demo", token: DEMO_KEY, rules: new Map(base.rules.items.map((r) => [r.id, r.status])) };
 
-/** Claims the API has accepted but not served yet, as a warm pool reports them. */
-let warmClaims = Number(process.env.E2E_GUEST_WARM_CLAIMS ?? 0);
+/** Claims that must build before they are served: how a test proves the 202 and the swap it drives. */
+let builds = Number(process.env.E2E_GUEST_BUILD_CLAIMS ?? 0);
+/** Sandboxes reserved for a claim that is still building: agent id -> the sandbox and when it lands. */
+const building = new Map();
+const POLL_MS = 1500;
+/** How long a forced build takes, comfortably inside the poll the pool asks a console to wait. */
+const BUILD_MS = 600;
 
 const send = (res, status, body, headers = {}) => {
   const text = JSON.stringify(body);
@@ -113,21 +120,34 @@ const server = createServer(async (req, res) => {
 
   if (path === "/__health") return send(res, 200, { ok: true, sandboxes: sandboxes.size });
 
-  if (path === "/__warm" && method === "POST") {
+  if (path === "/__build" && method === "POST") {
     const payload = await body(req);
-    warmClaims = Number(payload.claims ?? 0);
-    return send(res, 200, { warmClaims }, noStore);
+    builds = Number(payload.claims ?? 0);
+    return send(res, 200, { builds }, noStore);
   }
 
   if (path === "/v1/provision/guest-sandbox" && method === "POST") {
-    const payload = await body(req);
+    await body(req);
     if (auth !== SERVICE_KEY) return send(res, 401, { error: { type: "unauthorized", message: "service key required" } });
-    if (payload.ttl_seconds != null && !(Number(payload.ttl_seconds) > 0)) return send(res, 422, { error: { type: "bad_request", message: "ttl_seconds" } });
-    if (warmClaims > 0) {
-      warmClaims -= 1;
-      return send(res, 202, { status: "warming" }, noStore);
+    const reserved = mint();
+    if (builds > 0) {
+      builds -= 1;
+      building.set(reserved.agentId, { sandbox: reserved, readyAt: Date.now() + BUILD_MS });
+      return send(res, 202, { agent_id: reserved.agentId, status: "building", poll_after_ms: POLL_MS }, noStore);
     }
-    const sandbox = mint();
+    return send(res, 201, { token: reserved.token, key_id: reserved.keyId, expires_at: reserved.expiresAt, agent_id: reserved.agentId }, noStore);
+  }
+
+  // What the console polls after a 202: still building, the key at last, or taken by another claim.
+  const sandboxStatus = path.match(/^\/v1\/provision\/guest-sandbox\/([^/]+)$/);
+  if (sandboxStatus && method === "GET") {
+    if (auth !== SERVICE_KEY) return send(res, 401, { error: { type: "unauthorized", message: "service key required" } });
+    const agentId = decodeURIComponent(sandboxStatus[1]);
+    const reserved = building.get(agentId);
+    if (!reserved) return send(res, 409, { error: { type: "conflict", message: `${agentId} is already claimed` } });
+    if (Date.now() < reserved.readyAt) return send(res, 202, { agent_id: agentId, status: "building", poll_after_ms: POLL_MS }, noStore);
+    building.delete(agentId);
+    const { sandbox } = reserved;
     return send(res, 201, { token: sandbox.token, key_id: sandbox.keyId, expires_at: sandbox.expiresAt, agent_id: sandbox.agentId }, noStore);
   }
 
@@ -178,7 +198,8 @@ const server = createServer(async (req, res) => {
     "/v1/overview": () => ({ ...clone(base.overview), agent_id: sandbox.agentId }),
     "/v1/cases": () => clone(base.cases),
     "/v1/rules": () => rulesFor(sandbox),
-    "/v1/keys": () => clone(base.keys),
+    // Guest keys are hidden from the list (PRIOR#102), so a sandbox's own key list is empty.
+    "/v1/keys": () => (sandbox === demo ? clone(base.keys) : { ...clone(base.keys), items: [] }),
     "/v1/memory": () => clone(base.memory),
     "/v1/subjects": () => clone(base.subjects),
     "/v1/checkbacks": () => clone(base.checkbacks),
