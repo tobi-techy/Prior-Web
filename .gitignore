@@ -9,3 +9,9 @@ next-env.d.ts
 e2e/.state.json
 test-results
 playwright-report
+
+# Cloudflare
+.open-next
+.wrangler
+.dev.vars
+.dev.vars.*
