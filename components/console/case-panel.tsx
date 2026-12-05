@@ -90,7 +90,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
     >
       {t === "trace" ? (
         <div>
-          <p className="mb-3 text-sub">{detail.trace.length ? "Every step Prior ran for this decision, in order. Times are WAT." : "The per-step trace of the original recall is not stored by the API yet. The replay audit below re-runs it at the cutoff."}</p>
+          <p className="mb-3 text-sub">{detail.trace.length ? "Every step Prior ran for this decision, in order. Times are WAT." : "The API stored no recall trace for this case. The replay audit below re-runs it at the cutoff."}</p>
           <div className="overflow-x-auto">
             <table className="t [&_td]:h-10 [&_th]:static">
               <thead>
@@ -218,7 +218,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
             </div>
             <div>
               <p className="lab mb-1.5">Similar past cases</p>
-              {!detail.nearest.length ? <p className="text-sub">Similar past cases are not served by the Prior API yet.</p> : null}
+              {!detail.nearest.length ? <p className="text-sub">The API returned no settled neighbour for this case.</p> : null}
               {detail.nearest.map((n) => (
                 <button
                   key={n.caseId}

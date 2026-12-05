@@ -11,6 +11,7 @@ import { Kbd } from "@/components/ui/kbd";
 import { AGENT_LIMIT } from "@/lib/agents";
 import { authClient } from "@/lib/auth/client";
 import { AGENTS } from "@/lib/data/agents";
+import { useWhoAmI } from "@/lib/hooks/data";
 import { DEV_NAV, NAV, type NavItem } from "@/lib/nav";
 import { useConsole } from "@/lib/state/console-context";
 import { useGuest } from "@/lib/state/guest-context";
@@ -46,7 +47,8 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
  * The agent switcher: every agent on the signed-in user's account, switching the one the console acts
  * as. Single-tenant mode (local dev, e2e) has no account, so it keeps the sample agent's name and menu.
  */
-function AgentSwitcher({ agents, activeAgentId }: { agents: SidebarAgent[]; activeAgentId: string | null }) {
+/** `signedIn` is false in single mode, where the one agent is the server key's and none can be created. */
+function AgentSwitcher({ agents, activeAgentId, signedIn }: { agents: SidebarAgent[]; activeAgentId: string | null; signedIn: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -63,7 +65,9 @@ function AgentSwitcher({ agents, activeAgentId }: { agents: SidebarAgent[]; acti
 
   const live = agents.length > 0;
   const active = agents.find((a) => a.id === activeAgentId) ?? agents[0];
-  const label = live ? (active?.name ?? agents[0]!.name) : isLive ? "This agent" : AGENTS[0]!.name;
+  const who = useWhoAmI().data;
+  // Single-mode live: the agent name comes from GET /v1/whoami; until it answers, no name is shown.
+  const label = live ? (active?.name ?? agents[0]!.name) : isLive ? (who ? who.agentName || who.agentId : "This agent") : AGENTS[0]!.name;
   const full = agents.length >= AGENT_LIMIT;
 
   const pick = async (id: string) => {
@@ -152,13 +156,13 @@ function AgentSwitcher({ agents, activeAgentId }: { agents: SidebarAgent[]; acti
               )}
               {full && !adding ? <p className="px-1 pt-1 text-xs text-sub">{AGENT_LIMIT} of {AGENT_LIMIT} agents used</p> : null}
             </div>
-          ) : (
+          ) : signedIn ? (
             <div className="p-1">
               <Link href="/onboarding" className="btn w-full justify-center" onClick={close}>
                 + Create agent
               </Link>
             </div>
-          )}
+          ) : null}
           {err ? (
             <p role="alert" className="px-2 py-1 text-xs text-loss">
               {err}
@@ -186,8 +190,15 @@ function AccountMenu({ user }: { user: SidebarUser | null }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
-  const name = user?.name || user?.email || (guest ? "Guest" : "Tobiloba Omotade");
-  const initial = (name.trim()[0] ?? "T").toUpperCase();
+  const who = useWhoAmI().data;
+  // Signed in: the account's own name. Single-mode live: the key's owner from GET /v1/whoami. A guest: "Guest". Sample: the demo name.
+  const name = user?.name || user?.email || (guest ? "Guest" : isLive ? (who ? (who.ownerName ?? who.keyName) : "Account") : "Tobiloba Omotade");
+  const initials = name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
   const signOut = async () => {
     setBusy(true);
@@ -200,10 +211,10 @@ function AccountMenu({ user }: { user: SidebarUser | null }) {
 
   return (
     <div ref={ref} className="relative">
-      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Account: ${name}`} className="flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-tx hover:bg-soft" onClick={() => setOpen((o) => !o)}>
-        <span className="size-5 flex-none rounded-full bg-ink text-center text-xs leading-5 font-medium text-on-ink">{initial}</span>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Account: ${name}`} title={who ? `${who.keyName} · ${who.keyPrefix}… · ${who.env}` : undefined} className="flex h-[30px] w-full items-center gap-2 rounded-md px-2 text-tx hover:bg-soft" onClick={() => setOpen((o) => !o)}>
+        <span className="size-5 flex-none rounded-full bg-ink text-center text-xs leading-5 font-medium text-on-ink">{initials || "·"}</span>
         <span className="truncate">{name}</span>
-        <span className="ml-auto font-mono text-xs text-sub">⋯</span>
+        <span className="ml-auto font-mono text-xs text-sub">{who?.env ?? "⋯"}</span>
       </button>
       {open ? (
         <div role="menu" className="pop bottom-full left-0 mb-1 min-w-full">
@@ -241,7 +252,7 @@ export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | n
 
   return (
     <aside className="relative flex min-h-0 flex-col gap-0.5 border-r border-ln bg-[var(--side)] px-2.5 py-3" aria-label="Console">
-      <AgentSwitcher agents={agents} activeAgentId={activeAgentId} />
+      <AgentSwitcher agents={agents} activeAgentId={activeAgentId} signedIn={user !== null} />
 
       <button
         type="button"

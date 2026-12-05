@@ -5,6 +5,7 @@ import { SWRConfig } from "swr";
 import { isLive } from "@/lib/api/config";
 import { fetchKey } from "@/lib/api/resources";
 import { serverTransport } from "@/lib/api/server/rsc";
+import { warmOnce } from "@/lib/api/server/warm";
 
 /** How long the server waits for data before streaming the screen without it. */
 const BUDGET_MS = 1200;
@@ -19,6 +20,7 @@ const withinBudget = <T,>(p: Promise<T>) =>
  */
 export async function Prefetch({ keys, children }: { keys: string[]; children: ReactNode }) {
   if (!isLive) return <>{children}</>;
+  warmOnce();
   const settled = await Promise.allSettled(keys.map((k) => withinBudget(fetchKey(k, serverTransport))));
   const fallback: Record<string, unknown> = {};
   settled.forEach((r, i) => {

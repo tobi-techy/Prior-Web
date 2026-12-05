@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "prior-console",
+  "main": ".open-next/worker.js",
+  // next-themes stringifies its theme script; esbuild keep-names would inject an undefined __name into it
+  // https://opennext.js.org/cloudflare/howtos/keep_names
+  "keep_names": false,
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": [
+    // Node.js APIs and process.env populated from vars and secrets
+    "nodejs_compat",
+    // fetch() goes to the public internet, not this zone's origin
+    "global_fetch_strictly_public"
+  ],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Used by OpenNext for revalidation and caching; must match "name"
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "prior-console"
+    }
+  ],
+  "observability": {
+    "enabled": true
+  },
+  // Plain config. PRIOR_API_KEY is a secret: `pnpm wrangler secret put PRIOR_API_KEY`, never here.
+  "vars": {
+    "PRIOR_API_URL": "https://prior-api.fly.dev"
+  }
+}

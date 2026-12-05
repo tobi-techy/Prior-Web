@@ -15,7 +15,10 @@
     "test:e2e": "playwright test",
     "test:e2e:guest": "playwright test --config playwright.guest.config.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "cf:build": "NEXT_PUBLIC_PRIOR_DATA=${NEXT_PUBLIC_PRIOR_DATA:-live} opennextjs-cloudflare build",
+    "cf:preview": "pnpm cf:build && opennextjs-cloudflare preview",
+    "cf:deploy": "pnpm cf:build && opennextjs-cloudflare deploy"
   },
   "dependencies": {
     "@better-auth/drizzle-adapter": "1.7.29",
@@ -36,6 +39,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "0.6.1",
     "@eslint/eslintrc": "^3.3.7",
+    "@opennextjs/cloudflare": "^1.20.19",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.3.5",
     "@types/node": "^26.6.11",
@@ -49,6 +53,7 @@
     "prettier-plugin-tailwindcss": "^0.8.1",
     "tailwindcss": "^4.3.5",
     "typescript": "~5.8.3",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
   }
 }

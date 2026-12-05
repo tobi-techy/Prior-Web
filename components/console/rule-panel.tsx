@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useSWRConfig } from "swr";
 import { priorClient } from "@/lib/api/client";
-import { isLive } from "@/lib/api/config";
+import { API_BASE, isLive } from "@/lib/api/config";
 import { PriorApiError } from "@/lib/api/errors";
 import { Badge } from "@/components/ui/badge";
 import { CodeBlock } from "@/components/ui/code-block";
@@ -103,7 +103,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
   const approveId = rule.status === "proposed" ? rule.id : "R-21";
   const apiCode = [
     `from prior import Prior\np = Prior()\n\nrule = p.rules.get("${rule.id}")\np.rules.approve("${approveId}")`,
-    `curl https://prior-api.fly.dev/v1/rules/${rule.id} \\\n  -H "Authorization: Bearer $PRIOR_KEY"\n\ncurl -X POST https://prior-api.fly.dev/v1/rules/${approveId}/approve \\\n  -H "Authorization: Bearer $PRIOR_KEY"`,
+    `curl "${API_BASE}/v1/rules/${rule.id}" \\\n  -H "Authorization: Bearer $PRIOR_KEY"\n\ncurl -X POST "${API_BASE}/v1/rules/${approveId}/approve" \\\n  -H "Authorization: Bearer $PRIOR_KEY"`,
     `prior_rules({"id": "${rule.id}"})\nprior_approve_rule({"id": "${approveId}"})`,
   ];
   const json = rule.json ?? {

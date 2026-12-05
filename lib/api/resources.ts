@@ -7,15 +7,33 @@
  */
 import { LIST_CAP, PAGE_LIMIT } from "./config";
 import { PriorApiError } from "./errors";
-import { parseCase, parseCasePage, parseReplay } from "./map/cases";
+import { parseCase, parseCaseSummaryPage, parseReplay, parseSimilarPage, parseTrace } from "./map/cases";
+import { parseCheckBackJoinedPage } from "./map/checkbacks";
 import { parseEval } from "./map/evals";
 import { parseHealth } from "./map/health";
 import { parseKeyPage, parseUsagePage } from "./map/keys";
 import { parseOverview } from "./map/overview";
 import { parseRulePage } from "./map/rules";
 import { parseSubjectPage } from "./map/subjects";
+import { parseWhoAmI } from "./map/whoami";
 import { RecallSchema } from "./schemas";
-import type { ApiCase, ApiEval, ApiHealth, ApiKeyRow, ApiOverview, ApiRecall, ApiReplay, ApiRule, ApiSubject, ApiUsageRow } from "./schemas";
+import type {
+  ApiCase,
+  ApiCaseSummaryPage,
+  ApiCheckBackJoinedPage,
+  ApiEval,
+  ApiHealth,
+  ApiKeyRow,
+  ApiOverview,
+  ApiRecall,
+  ApiReplay,
+  ApiRule,
+  ApiSimilarPage,
+  ApiSubject,
+  ApiTrace,
+  ApiUsageRow,
+  ApiWhoAmI,
+} from "./schemas";
 import type { Transport } from "./transport";
 
 export interface Fetched<T> {
@@ -24,19 +42,36 @@ export interface Fetched<T> {
 }
 
 const enc = encodeURIComponent;
+const dec = decodeURIComponent;
 const asOfParam = (asOfIso: string) => (asOfIso ? `as_of=${enc(asOfIso)}` : "");
 const qs = (...parts: string[]) => {
   const q = parts.filter(Boolean).join("&");
   return q ? `?${q}` : "";
 };
 
-/** Cache keys. asOfIso is "" for now. */
+/** The orders GET /v1/cases accepts (prior/api/routes/cases.py SORTS). */
+export const CASE_SORTS = ["decided_at_desc", "decided_at_asc", "pnl_desc", "pnl_asc", "excess_desc", "excess_asc"] as const;
+export type CaseSort = (typeof CASE_SORTS)[number];
+/** The API's own default order: newest decision first. */
+export const DEFAULT_CASE_SORT: CaseSort = "decided_at_desc";
+
+/** Which check-backs a screen asks for; "" is every status, in the API's own order. */
+export type CheckBackStatus = "" | "pending" | "settled" | "failed";
+
 export const key = {
   health: () => "health",
+  whoami: () => "whoami",
   overview: (range: string, asOfIso: string) => `overview|${range}|${asOfIso}`,
-  cases: (asOfIso: string) => `cases|${asOfIso}`,
+  /** One page of the Cases table: server-side sort and search, opaque cursor. */
+  casesPage: (sort: CaseSort, q: string, cursor: string, asOfIso: string) => `casesPage|${sort}|${enc(q)}|${enc(cursor)}|${asOfIso}`,
+  /** Every case in the API's default order, as summary rows: the table's neighbours and the graph's labels. */
+  caseOrder: (asOfIso: string) => `caseOrder|${asOfIso}`,
   case: (id: string, asOfIso: string) => `case|${id}|${asOfIso}`,
   replay: (id: string) => `replay|${id}`,
+  /** Settled neighbours of one case, and the stored recall trace of the decision that made it. */
+  caseSimilar: (id: string, asOfIso: string) => `caseSimilar|${id}|${asOfIso}`,
+  caseTrace: (id: string) => `caseTrace|${id}`,
+  checkbacks: (status: CheckBackStatus, asOfIso: string) => `checkbacks|${status}|${asOfIso}`,
   rules: (asOfIso: string) => `rules|${asOfIso}`,
   subjects: (asOfIso: string) => `subjects|${asOfIso}`,
   evalLatest: (asOfIso: string) => `eval|${asOfIso}`,
@@ -65,20 +100,39 @@ export interface KeysData {
 
 /** Fetches whatever a key names. Throws PriorApiError on API errors and ZodError on a shape change. */
 export async function fetchKey(k: string, get: Transport): Promise<Fetched<unknown>> {
-  const [name, a = "", b = ""] = k.split("|");
+  const [name, a = "", b = "", c = "", d = ""] = k.split("|");
   const at = Date.now();
   const data = await (async (): Promise<unknown> => {
     switch (name) {
       case "health":
         return parseHealth(await get("/health"));
+      case "whoami":
+        return parseWhoAmI(await get("/v1/whoami"));
       case "overview":
         return parseOverview(await get(`/v1/overview${qs(`window=${enc(a)}`, asOfParam(b))}`));
-      case "cases":
-        return allPages(get, "/v1/cases", asOfParam(a), parseCasePage);
+      case "casesPage":
+        return parseCaseSummaryPage(
+          await get(
+            `/v1/cases${qs("fields=summary", `sort=${enc(a)}`, dec(b) ? `q=${enc(dec(b))}` : "", dec(c) ? `cursor=${enc(dec(c))}` : "", asOfParam(d), `limit=${PAGE_LIMIT}`)}`,
+          ),
+        );
+      case "caseOrder":
+        return parseCaseSummaryPage(await get(`/v1/cases${qs("fields=summary", asOfParam(a), `limit=${PAGE_LIMIT}`)}`));
       case "case":
         return parseCase(await get(`/v1/cases/${enc(a)}${qs(asOfParam(b))}`));
       case "replay":
         return parseReplay(await get(`/v1/cases/${enc(a)}/replay`, { method: "POST", body: {} }));
+      case "caseSimilar":
+        return parseSimilarPage(await get(`/v1/cases/${enc(a)}/similar${qs(asOfParam(b))}`));
+      case "caseTrace":
+        try {
+          return parseTrace(await get(`/v1/cases/${enc(a)}/trace`));
+        } catch (e) {
+          if (e instanceof PriorApiError && e.status === 404) return null;
+          throw e;
+        }
+      case "checkbacks":
+        return parseCheckBackJoinedPage(await get(`/v1/checkbacks${qs("view=joined", a ? `status=${enc(a)}` : "", asOfParam(b), `limit=${PAGE_LIMIT}`)}`));
       case "rules":
         return allPages(get, "/v1/rules", asOfParam(a), parseRulePage);
       case "subjects":
@@ -87,11 +141,10 @@ export async function fetchKey(k: string, get: Transport): Promise<Fetched<unkno
         try {
           return parseEval(await get(`/v1/evals/latest${qs(asOfParam(a))}`));
         } catch (e) {
-          if (e instanceof PriorApiError && e.type === "not_found") return null; // no eval yet is a state, not an error
+          if (e instanceof PriorApiError && e.status === 404) return null;
           throw e;
         }
       case "keys": {
-        // Independent lists, fetched in parallel.
         const [keys, usage] = await Promise.all([allPages(get, "/v1/keys", "", parseKeyPage), allPages(get, "/v1/usage", "", parseUsagePage)]);
         return { keys, usage } satisfies KeysData;
       }
@@ -104,12 +157,18 @@ export async function fetchKey(k: string, get: Transport): Promise<Fetched<unkno
 
 /* Typed views of what each key returns, for the hooks. */
 export type HealthData = ApiHealth;
+export type WhoAmIRaw = ApiWhoAmI;
 export type OverviewRaw = ApiOverview;
-export type CasesRaw = ApiCase[];
+export type CaseOrderRaw = ApiCaseSummaryPage;
+export type CasesPageRaw = ApiCaseSummaryPage;
+export type CheckBacksRaw = ApiCheckBackJoinedPage;
+export type FullCaseRaw = ApiCase;
 export type RulesRaw = ApiRule[];
 export type SubjectsRaw = ApiSubject[];
 export type EvalRaw = ApiEval | null;
 export type ReplayRaw = ApiReplay;
+export type SimilarRaw = ApiSimilarPage;
+export type TraceRaw = ApiTrace | null;
 
 /** POST /v1/recall through the proxy (Playground). Never cached. */
 export async function recall(get: Transport, body: { snapshot: { seen_at: string; facts: Record<string, unknown> }; as_of?: string; subject_id?: string }): Promise<ApiRecall> {

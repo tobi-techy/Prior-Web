@@ -1,6 +1,7 @@
 import "server-only";
 import { PriorApiError } from "../errors";
 import { ProvisionGuestSandboxPendingSchema, ProvisionGuestSandboxSchema, ProvisionSessionKeySchema } from "../schemas/provision";
+import { keepAlive } from "./runtime";
 
 /**
  * Short-lived Prior session keys, one per (user, agent), minted with the console's provision-scoped
@@ -278,7 +279,8 @@ const publicSandbox = (s: GuestSandbox): GuestSandbox => ({ token: s.token, keyI
 export function guestSandboxState(guestId: string): GuestSandboxState {
   const hit = sandboxes.get(guestId);
   if (reusable(hit, Date.now())) return { state: "ready", sandbox: publicSandbox(hit) };
-  void advance(guestId);
+  // On Workers a dangling promise is cancelled with the response; waitUntil keeps the claim running.
+  keepAlive(advance(guestId));
   return { state: "warming" };
 }
 
