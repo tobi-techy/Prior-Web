@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
 import { AuthShell } from "@/components/auth/auth-shell";
 import { SignInForm } from "@/components/auth/sign-in-form";
+import { githubEnabled, safeNextPath } from "@/lib/auth/mode";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-export default function SignInPage() {
+export default async function SignInPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const { next } = await searchParams;
   return (
     <AuthShell>
-      <SignInForm />
+      <SignInForm next={safeNextPath(next)} github={githubEnabled()} />
     </AuthShell>
   );
 }

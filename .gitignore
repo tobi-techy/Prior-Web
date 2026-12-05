@@ -9,6 +9,7 @@ next-env.d.ts
 e2e/.state.json
 test-results
 playwright-report
+.emails.jsonl
 
 # Cloudflare
 .open-next

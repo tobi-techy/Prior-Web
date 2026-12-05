@@ -1,13 +1,34 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { getSessionCookie } from "better-auth/cookies";
+import { COOKIE_PREFIX } from "@/lib/auth/constants";
+import { decide } from "@/lib/auth/middleware-policy";
+import { authMode } from "@/lib/auth/mode";
 
 /**
- * Security headers on every page and API answer, with a per-request nonce for Next's own inline
- * scripts (and next-themes' theme script, which reads it from the x-nonce request header).
- * The browser talks only to this origin: data goes through /api/prior, so connect-src is 'self'.
- * Static files under /_next/static are served by the Workers asset layer and get their headers from
- * public/_headers.
+ * Two jobs on every page and API answer:
+ *
+ * 1. Accounts (AUTH_MODE=multi): every console route needs a session and the Prior proxy answers 401
+ *    without one. The cookie is only checked, not validated, to keep this cheap; lib/auth/session.ts
+ *    validates it against the database before any console page renders. Single mode lets all through.
+ *
+ * 2. Security headers, with a per-request nonce for Next's own inline scripts (and next-themes' theme
+ *    script, which reads it from the x-nonce request header). The browser talks only to this origin:
+ *    data goes through /api/prior and sign-in through /api/auth, so connect-src is 'self'. GitHub
+ *    sign-in is a top-level navigation to github.com (Better Auth answers the POST with a URL and the
+ *    client follows it), which CSP does not restrict; form-action still allows github.com in case the
+ *    OAuth step is ever reached by a form post or a redirect from one. Static files under
+ *    /_next/static are served by the Workers asset layer and get their headers from public/_headers.
+ *
+ * Everything is read per request: on Workers, vars reach process.env only inside a request.
  */
 export function middleware(req: NextRequest) {
+  const verdict = decide({
+    pathname: req.nextUrl.pathname,
+    search: req.nextUrl.search,
+    mode: authMode(),
+    hasSessionCookie: Boolean(getSessionCookie(req, { cookiePrefix: COOKIE_PREFIX })),
+  });
+
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV === "development";
   const https = req.nextUrl.protocol === "https:";
@@ -21,17 +42,27 @@ export function middleware(req: NextRequest) {
     `connect-src 'self'${dev ? " ws:" : ""}`,
     "object-src 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    "form-action 'self' https://github.com",
     "frame-ancestors 'none'",
     "manifest-src 'self'",
     "worker-src 'self' blob:",
     ...(https ? ["upgrade-insecure-requests"] : []),
   ].join("; ");
 
-  const headers = new Headers(req.headers);
-  headers.set("x-nonce", nonce);
-  headers.set("content-security-policy", csp);
-  const res = NextResponse.next({ request: { headers } });
+  let res: NextResponse;
+  if (verdict.type === "redirect") {
+    res = NextResponse.redirect(new URL(verdict.location, req.url));
+  } else if (verdict.type === "unauthorized") {
+    res = NextResponse.json(
+      { error: { type: "unauthorized", message: "Sign in to use the console" } },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
+  } else {
+    const headers = new Headers(req.headers);
+    headers.set("x-nonce", nonce);
+    headers.set("content-security-policy", csp);
+    res = NextResponse.next({ request: { headers } });
+  }
 
   res.headers.set("Content-Security-Policy", csp);
   if (https) res.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
@@ -48,5 +79,6 @@ export function middleware(req: NextRequest) {
 
 export const config = {
   // Everything except build assets and plain files in public/ (those carry headers from public/_headers).
+  // The auth gate inside only acts on /console, /onboarding and /api/prior (lib/auth/middleware-policy.ts).
   matcher: [{ source: "/((?!_next/static|_next/image|favicon.svg|img/|coins/|logos/|_headers).*)" }],
 };
