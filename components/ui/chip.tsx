@@ -11,7 +11,7 @@ export function ScopeChip({ scope }: { scope: "record" | "recall" | "read" | "ad
 }
 
 /** Marks placeholder numbers while the console reads bundled sample data. */
-export function SampleChip({ show = true }: { show?: boolean }) {
+export function SampleChip({ show }: { show: boolean }) {
   if (!show) return null;
   return (
     <span className="sample-chip" title="These numbers are sample data. Set PRIOR_API_URL and PRIOR_API_KEY on the console host to read your agent.">
