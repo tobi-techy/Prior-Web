@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { AgentReady } from "@/components/auth/agent-ready";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Launch scout" };
-
+/** The old "agent ready" screen is gone: setup decides between the wizard and the console. */
 export default function AgentReadyPage() {
-  return <AgentReady />;
+  redirect("/onboarding");
 }

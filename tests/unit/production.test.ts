@@ -42,10 +42,10 @@ describe("read cache bounds", () => {
   it("does not keep a single oversized answer and stays within its byte budget", async () => {
     const { cached, _cacheSize, _cacheChars } = await import("@/lib/api/server/cache");
     const big = "x".repeat(5 * 1024 * 1024);
-    await cached("big", 60_000, async () => ({ status: 200, contentType: "application/json", body: big, at: Date.now() }));
+    await cached("", "big", 60_000, async () => ({ status: 200, contentType: "application/json", body: big, at: Date.now() }));
     expect(_cacheSize()).toBe(0);
     const mb = "y".repeat(3 * 1024 * 1024);
-    for (let i = 0; i < 12; i++) await cached(`k${i}`, 60_000, async () => ({ status: 200, contentType: "application/json", body: mb, at: Date.now() }));
+    for (let i = 0; i < 12; i++) await cached("", `k${i}`, 60_000, async () => ({ status: 200, contentType: "application/json", body: mb, at: Date.now() }));
     expect(_cacheChars()).toBeLessThanOrEqual(24 * 1024 * 1024);
     expect(_cacheSize()).toBe(8);
   });

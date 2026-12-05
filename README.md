@@ -35,6 +35,7 @@ pnpm dev                     # http://localhost:3000
 | `PRIOR_API_TIMEOUT_MS` | `30000` | Upstream read timeout. Timeouts are not retried; refused connections and 502/503/504 retry twice. |
 | `PRIOR_API_POST_TIMEOUT_MS` | `15000` | Upstream write timeout (recall, replay, approve, revoke). |
 | `AUTH_MODE` | `single` | `single` is the pre-auth console (one key, no database). `multi` turns on accounts. |
+| `PRIOR_SERVICE_KEY` | empty | Service key with scope `provision`, used in `AUTH_MODE=multi`. Creates accounts and agents and mints session keys; it cannot read trading data. Server-only. |
 | `BETTER_AUTH_URL` | empty | Public origin of the console. Magic links and OAuth callbacks are built from it. Required when `AUTH_MODE=multi`. |
 | `BETTER_AUTH_SECRET` | empty | Signs session cookies and magic-link tokens. 32+ random bytes. Required when `AUTH_MODE=multi`. |
 | `BETTER_AUTH_TRUSTED_ORIGINS` | empty | Extra origins allowed to call `/api/auth`, comma separated. |
@@ -62,6 +63,17 @@ In sample mode screens show a dashed **Sample data** chip. In live mode there is
 - Each screen prefetches its data on the server (`components/data/prefetch.tsx`) with a 1.2 s budget, then SWR takes over in the browser (`lib/hooks/live.ts`, `lib/hooks/data.ts`). The first request to a server instance warms the cache for Overview, Cases and rules (`lib/api/server/warm.ts`); there is no boot hook, so this works the same on Node and on Workers.
 - Responses are validated with zod (`lib/api/schemas`) and mapped to screen types in `lib/api/map/*`.
 
+## Sign-in and tenancy
+
+With `AUTH_MODE=multi`, the console owns identity and the Prior API owns tenancy:
+
+- Sign in with GitHub or an email magic link (Better Auth, Postgres). Middleware sends a request without a session to `/sign-in`, and `/api/prior/*` answers 401 JSON.
+- First sign-in runs `/onboarding`: a server action calls `POST /v1/provision/accounts` and `POST /v1/provision/accounts/{id}/agents`, stores both ids in `user_tenant`, then the wizard makes the first key (shown once) and shows the MCP / SDK snippet with that key filled in.
+- The sidebar lists the account's agents and switches `active_agent_id`; "New agent" creates one, up to five per account. The account menu signs out.
+- Every proxied call resolves session -> `user_tenant` -> a session key for the active agent (`lib/api/server/session-keys.ts`): 15-minute TTL, minted in single flight, refreshed below 20 % of its life, and re-minted once after an upstream 401. The read cache is namespaced per agent, so no body crosses agents. No token ever reaches the browser.
+
+Point `PRIOR_API_URL` at the API and give the console a `PRIOR_SERVICE_KEY` minted by the API's bootstrap (`PRIOR_BOOTSTRAP_SERVICE_KEY`). `AUTH_MODE=single` keeps the old behaviour for local dev and e2e and needs neither auth nor a database.
+
 ## Deploy to Cloudflare
 
 The console runs on Cloudflare Workers through the [OpenNext adapter](https://opennext.js.org/cloudflare). `wrangler.jsonc` names the Worker `prior-console`; `open-next.config.ts` holds the adapter config.
@@ -87,9 +99,10 @@ If the key or URL is missing at runtime, the console shows a "not connected to P
 
 ### Accounts on Workers (`AUTH_MODE=multi`)
 
-Single mode needs nothing more. To turn on accounts, set `AUTH_MODE=multi` and `BETTER_AUTH_URL` (the Worker's public origin) as vars in `wrangler.jsonc`, and the rest as secrets:
+Single mode needs nothing more. To turn on accounts, set `AUTH_MODE=multi` and `BETTER_AUTH_URL` (the Worker's public origin) as vars in `wrangler.jsonc`, and the rest as secrets (`PRIOR_API_KEY` is then only needed for single mode):
 
 ```bash
+pnpm wrangler secret put PRIOR_SERVICE_KEY      # provision-scope key from the API's bootstrap
 pnpm wrangler secret put BETTER_AUTH_SECRET     # openssl rand -base64 32
 pnpm wrangler secret put DATABASE_URL           # or a Hyperdrive binding, see "Accounts and sign-in"
 pnpm wrangler secret put RESEND_API_KEY         # plus EMAIL_FROM as a var
@@ -148,6 +161,14 @@ pnpm exec playwright install chromium
 PRIOR_REPO=/tmp/PRIOR PRIOR_PYTHON=/tmp/pv/bin/python pnpm test:e2e
 ```
 
+`e2e/tenancy.spec.ts` covers the multi-tenant flow: two people sign up by magic link, each gets an agent of their own, the first key is shown once and never again, and no page or response carries a token. It skips unless `PRIOR_TEST_MULTI=1` and both of these are set:
+
+| Variable | Meaning |
+| --- | --- |
+| `PRIOR_TEST_MULTI` | `1` opts the run into the multi-tenant suite; unset, it skips cleanly in single mode |
+| `E2E_MULTI_BASE_URL` | A running `AUTH_MODE=multi` console, built with `PRIOR_SERVICE_KEY` against a prior serve bootstrapped with `PRIOR_BOOTSTRAP_SERVICE_KEY` |
+| `E2E_MAILBOX` | Path to the file the magic-link transport appends one `{"to": "a@b.com", "url": "…"}` line to per mail |
+
 Global setup seeds 238 settled replay cases with `e2e/prior/seed.py`, starts `prior serve` and `next start` on free ports, and prints a load-time table per route (budget 2 s). `E2E_SKIP_SEED=1` and `E2E_SKIP_BUILD=1` reuse a previous store or build.
 
 ## Structure
@@ -156,7 +177,7 @@ Global setup seeds 238 settled replay cases with `e2e/prior/seed.py`, starts `pr
 app/
   (marketing)/page.tsx          landing
   (auth)/sign-in, sign-up       auth split screens
-  (auth)/onboarding             create agent, agent ready
+  (auth)/onboarding             three-step setup: agent, first key, connect
   (console)/console/...         overview, cases, memory, subjects, check-backs,
                                 playground, evals, keys, usage, adapters, settings, setup
 components/

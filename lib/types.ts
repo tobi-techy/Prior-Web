@@ -246,9 +246,13 @@ export interface EvalModel {
   cutoff: string;
 }
 
+/** What a key is for, from the API's `kind` (session and service keys never reach this list). */
+export type KeyKind = "user" | "session" | "service" | "bootstrap";
+
 export interface ApiKey {
   id: string;
   name: string;
+  kind: KeyKind;
   env: "live" | "test";
   last4: string;
   /** Public key prefix from the API ("pr_test_e2e756f5"); shown instead of last4 when present. */
@@ -259,6 +263,8 @@ export interface ApiKey {
   lastUsedAt: string | null;
   createdBy: string | null;
   created: string;
+  /** When the key stops working (session keys only); null for a user key that lives until revoked. */
+  expiresAt?: string | null;
   revoked?: string;
 }
 

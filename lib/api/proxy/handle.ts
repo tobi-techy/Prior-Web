@@ -1,7 +1,10 @@
 import "server-only";
 import { PriorApiError } from "../errors";
+import { resolveAccess, type Access } from "../server/access";
+import type { CacheState, Entry } from "../server/cache";
 import { logLine } from "../server/log";
-import { callWithState } from "../server/upstream";
+import { forgetSessionKey, getSessionKey } from "../server/session-keys";
+import { callWithState, type CallOptions } from "../server/upstream";
 import { warmOnce } from "../server/warm";
 import { policyFor } from "./policy";
 
@@ -11,7 +14,20 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
 /**
- * Forwards one browser call to the Prior API with the server-held key.
+ * One call upstream with the caller's token, scoped to their agent's cache. A 401 means the session
+ * key was refused: forget it, mint one fresh key and retry once. A second 401 is passed through.
+ */
+async function forward(path: string, init: CallOptions, access: Access): Promise<[Entry, CacheState]> {
+  const first = await callWithState(path, init);
+  if (first[0].status !== 401 || access.mode !== "multi") return first;
+  forgetSessionKey(access.userId, access.agentId);
+  const key = await getSessionKey({ userId: access.userId, accountId: access.accountId, agentId: access.agentId });
+  return callWithState(path, { ...init, token: key.token });
+}
+
+/**
+ * Forwards one browser call to the Prior API with the caller's own authority.
+ * Signed out answers 401 JSON without reaching the API; mid-onboarding answers 409 JSON.
  * Passes the query string and the upstream status and JSON body through; adds Cache-Control per path.
  * Never forwards browser headers (cookies, Authorization) upstream, and never echoes upstream headers back.
  */
@@ -30,6 +46,17 @@ export async function proxy(req: Request, segments: string[]): Promise<Response>
   }
   warmOnce();
 
+  let access: Access;
+  try {
+    access = await resolveAccess();
+  } catch (e) {
+    if (e instanceof PriorApiError) {
+      log(e.status, "none", e.type);
+      return json(e.status, { error: { type: e.type, message: e.message } });
+    }
+    throw e;
+  }
+
   let body: string | undefined;
   if (method === "POST") {
     const text = await req.text();
@@ -40,7 +67,11 @@ export async function proxy(req: Request, segments: string[]): Promise<Response>
     body = text || "{}";
   }
   try {
-    const [res, cache] = await callWithState(`${path}${new URL(req.url).search}`, { method, body, signal: req.signal });
+    const [res, cache] = await forward(
+      `${path}${new URL(req.url).search}`,
+      { method, body, signal: req.signal, token: access.token, scope: access.scope },
+      access,
+    );
     const ok = res.status >= 200 && res.status < 300;
     log(res.status, cache);
     return new Response(res.body, {

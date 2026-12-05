@@ -7,16 +7,22 @@ import { ApiDrawer } from "./api-drawer";
 import { AskPrior } from "./ask-prior";
 import { CommandPalette } from "./command-palette";
 import { PanelHost } from "./panel-host";
-import { Sidebar } from "./sidebar";
+import { Sidebar, type SidebarAgent, type SidebarUser } from "./sidebar";
 import { AsOfBar, TopBar } from "./top-bar";
 
-function Frame({ children }: { children: ReactNode }) {
+interface ShellProps {
+  user: SidebarUser | null;
+  agents: SidebarAgent[];
+  activeAgentId: string | null;
+}
+
+function Frame({ children, user, agents, activeAgentId }: { children: ReactNode } & ShellProps) {
   const { askOpen, apiOpen } = useConsole();
   return (
     <div
       className={`fixed inset-0 grid h-screen overflow-hidden bg-bg text-tx max-[640px]:grid-cols-[200px_minmax(0,1fr)] ${askOpen ? "grid-cols-[220px_minmax(0,1fr)_400px] max-[900px]:grid-cols-[220px_minmax(0,1fr)]" : "grid-cols-[220px_minmax(0,1fr)]"}`}
     >
-      <Sidebar />
+      <Sidebar user={user} agents={agents} activeAgentId={activeAgentId} />
       <div className="relative flex min-h-0 min-w-0 flex-col">
         <TopBar />
         <AsOfBar />
@@ -32,11 +38,13 @@ function Frame({ children }: { children: ReactNode }) {
   );
 }
 
-export function ConsoleShell({ children }: { children: ReactNode }) {
+export function ConsoleShell({ children, user = null, agents = [], activeAgentId = null }: { children: ReactNode } & Partial<ShellProps>) {
   return (
     <ConsoleProvider>
       <ViewModeProvider>
-        <Frame>{children}</Frame>
+        <Frame user={user} agents={agents} activeAgentId={activeAgentId}>
+          {children}
+        </Frame>
       </ViewModeProvider>
     </ConsoleProvider>
   );
