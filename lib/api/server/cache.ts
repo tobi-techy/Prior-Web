@@ -62,17 +62,26 @@ function load(k: string, fetcher: () => Promise<Entry>): Promise<Entry> {
   return p;
 }
 
-/** Reads `k` through the cache. `freshMs` 0 bypasses it entirely. */
-export async function cached(k: string, freshMs: number, fetcher: () => Promise<Entry>): Promise<Entry> {
-  if (freshMs <= 0) return fetcher();
+/** How a read was answered: from a fresh entry, a stale one (refreshing behind it), a shared in-flight call, or upstream. */
+export type CacheState = "hit" | "stale" | "join" | "miss" | "bypass";
+
+/** Reads `k` through the cache and says how it was answered. `freshMs` 0 bypasses it entirely. */
+export async function cachedWithState(k: string, freshMs: number, fetcher: () => Promise<Entry>): Promise<[Entry, CacheState]> {
+  if (freshMs <= 0) return [await fetcher(), "bypass"];
   const hit = entries.get(k);
   const age = hit ? Date.now() - hit.at : Infinity;
-  if (hit && age < freshMs) return hit;
+  if (hit && age < freshMs) return [hit, "hit"];
   if (hit && age < freshMs + STALE_MS) {
     load(k, fetcher).catch(() => {}); // refresh in the background (kept alive by load); serve the stale answer
-    return hit;
+    return [hit, "stale"];
   }
-  return load(k, fetcher);
+  const joined = inflight.has(k);
+  return [await load(k, fetcher), joined ? "join" : "miss"];
+}
+
+/** Reads `k` through the cache. `freshMs` 0 bypasses it entirely. */
+export async function cached(k: string, freshMs: number, fetcher: () => Promise<Entry>): Promise<Entry> {
+  return (await cachedWithState(k, freshMs, fetcher))[0];
 }
 
 /** Drops every cached read, e.g. after a write that changes them (approve, revoke). */
