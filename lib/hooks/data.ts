@@ -63,10 +63,12 @@ const toKeys = (k: KeysData) => {
 };
 const toUsage = (k: KeysData) => k.usage.map(mapUsage);
 
-/** Sorts and filters bundled sample rows the way the API would, for sample mode only. */
-function sampleCases(sort: CaseSort, q: string): Case[] {
+/** Sorts and filters bundled sample rows the way the API would, for sample mode only. A cutoff hides the rows decided after it, as the sample banner promises. */
+function sampleCases(sort: CaseSort, q: string, asOf: string): Case[] {
   const needle = q.trim().toLowerCase();
-  const rows = needle ? CASES.filter((c) => `${c.id} ${c.coin} ${c.token} ${c.subject}`.toLowerCase().includes(needle)) : [...CASES];
+  const cutoff = asOf ? Date.parse(asOf) : null;
+  const visible = cutoff == null ? CASES : CASES.filter((c) => Date.parse(c.decidedAt) <= cutoff);
+  const rows = needle ? visible.filter((c) => `${c.id} ${c.coin} ${c.token} ${c.subject}`.toLowerCase().includes(needle)) : [...visible];
   const by = (a: number | null | undefined, b: number | null | undefined) => (b ?? -Infinity) - (a ?? -Infinity);
   switch (sort) {
     case "decided_at_asc":
@@ -94,7 +96,7 @@ export function useOverview(range: OverviewRange = "7d"): Resource<OverviewData>
 
 /** The API key, its agent, owner, plan and server version. Mapped once per answer; the proxy and this hook both hold it for a minute. */
 export function useWhoAmI(): Resource<Account> {
-  const live = useMapped<WhoAmIRaw, Account>(isLive ? key.whoami() : null, toAccount, { dedupingInterval: 60_000, refreshInterval: 0 });
+  const live = useMapped<WhoAmIRaw, Account>(isLive ? key.whoami() : null, toAccount, { dedupingInterval: 60_000, refreshInterval: 60_000 });
   return isLive ? live : { data: undefined, isSample: true, loading: false, error: null };
 }
 
@@ -124,7 +126,7 @@ export function useCasesList(sort: CaseSort, q: string): Resource<CasesPage> & {
   const hasMore = !!sw.data?.at(-1)?.data.next_cursor;
   const loadMore = () => void sw.setSize(sw.size + 1);
   if (!isLive) {
-    const rows = sampleCases(sort, query);
+    const rows = sampleCases(sort, query, asOf);
     return { data: { rows, total: rows.length }, isSample: true, loading: false, error: null, hasMore: false, loadMore: () => {} };
   }
   return { data, isSample: false, loading: sw.isLoading, error: errorText(sw.error), retry: () => void sw.mutate(), hasMore, loadMore };
@@ -179,7 +181,9 @@ export function useCheckBacks(enabled = true): Resource<CheckBackLists> {
     if (!pending.data || !settled.data) return undefined;
     const open = mapCheckBacksJoined(pending.data.data.items, pending.data.at);
     const done = mapCheckBacksJoined(settled.data.data.items, settled.data.at);
-    return { pending: open, settled: done, all: [...open, ...done], more: !!pending.data.data.next_cursor || !!settled.data.data.next_cursor } satisfies CheckBackLists;
+    const seen = new Set<string>();
+    const all = [...open, ...done].filter((c) => (seen.has(c.id) ? false : (seen.add(c.id), true)));
+    return { pending: open, settled: done, all, more: !!pending.data.data.next_cursor || !!settled.data.data.next_cursor } satisfies CheckBackLists;
   }, [pending.data, settled.data]);
   if (!isLive) {
     const open = CHECKBACKS.filter((c) => c.status !== "Settled");

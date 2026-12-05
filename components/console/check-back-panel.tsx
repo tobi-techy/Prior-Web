@@ -52,7 +52,7 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
   const [kind, handle] = cb.decidedBy.handle.split(":") as [string, string];
   const ruleId = kind === "rule" || kind === "playbook" ? handle : null;
   const settled = cb.status === "Settled";
-  const end = cb.price.settle ?? cb.price.now ?? cb.price.decision;
+  const end = cb.price.settle ?? cb.price.now;
   const verb = cb.decision === "Skip" ? "skip" : cb.decision === "Sized down" ? "buy less" : "buy";
   const decidedWho = kind === "rule" ? `rule ${handle}` : kind === "playbook" ? `playbook ${handle}` : kind === "screen" ? `the ${handle.replace(/_/g, " ")} screen` : kind === "agent" ? "the agent itself" : "a similar past trade";
   const curl = `curl "${API_BASE}/v1/cases/${cb.caseId}" \\\n  -H "Authorization: Bearer $PRIOR_KEY"`;
@@ -298,7 +298,15 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
                 </dt>
                 <dd className="font-mono text-ink">{cb.dev.asOfCutoff ?? <span className="font-sans text-sub">not in this view: only GET /v1/cases/&#123;id&#125; carries it</span>}</dd>
                 <dt>Evidence ids</dt>
-                <dd>{cb.dev.evidenceIds.length ? cb.dev.evidenceIds.map((e) => <CopyId key={e} id={e} />) : <span className="text-sub">none: no rule fired</span>}</dd>
+                <dd>
+                  {cb.dev.asOfCutoff == null ? (
+                    <span className="font-sans text-sub">not in this view: only GET /v1/cases/&#123;id&#125; carries it</span>
+                  ) : cb.dev.evidenceIds.length ? (
+                    cb.dev.evidenceIds.map((e) => <CopyId key={e} id={e} />)
+                  ) : (
+                    <span className="text-sub">none: no rule fired</span>
+                  )}
+                </dd>
                 <dt>Subject</dt>
                 <dd className="font-mono text-ink">{cb.subject}</dd>
               </dl>

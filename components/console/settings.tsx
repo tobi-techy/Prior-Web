@@ -28,6 +28,7 @@ export function Settings() {
   const [honest, setHonest] = useState(true);
   const [autoPause, setAutoPause] = useState(true);
   const a = who.data;
+  const missing = who.isSample ? <span className="font-sans text-sub">not read in sample mode</span> : <Loading />;
   const agent = a ? (a.agentName || a.agentId) : null;
   const account = a ? (a.ownerName ?? a.keyName) : null;
 
@@ -45,11 +46,11 @@ export function Settings() {
           <p className="p-4 text-sub">{who.error}</p>
         ) : (
           <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-x-3 px-4 py-1 text-[13px] [&>dd]:flex [&>dd]:min-h-9 [&>dd]:items-center [&>dd]:border-b [&>dd]:border-ln [&>dt]:flex [&>dt]:min-h-9 [&>dt]:items-center [&>dt]:border-b [&>dt]:border-ln [&>dt]:text-sub">
-            <Row label="Name" value={a ? agent : <Loading />} />
-            <Row label="Agent id" value={a ? a.agentId : <Loading />} />
-            <Row label="Cases recorded" value={a ? a.agentCases.toLocaleString("en-US") : <Loading />} />
-            <Row label="First case" value={a ? (a.agentFirstCaseAt ?? "—") : <Loading />} title={a?.agentFirstCaseAt ?? undefined} />
-            <Row label="Latest case" value={a ? (a.agentLastCaseAt ?? "—") : <Loading />} title={a?.agentLastCaseAt ?? undefined} />
+            <Row label="Name" value={a ? agent : missing} />
+            <Row label="Agent id" value={a ? a.agentId : missing} />
+            <Row label="Cases recorded" value={a ? a.agentCases.toLocaleString("en-US") : missing} />
+            <Row label="First case" value={a ? (a.agentFirstCaseAt ?? "—") : missing} title={a?.agentFirstCaseAt ?? undefined} />
+            <Row label="Latest case" value={a ? (a.agentLastCaseAt ?? "—") : missing} title={a?.agentLastCaseAt ?? undefined} />
           </dl>
         )}
       </section>
@@ -62,14 +63,14 @@ export function Settings() {
           <p className="p-4 text-sub">{who.error}</p>
         ) : (
           <dl className="grid grid-cols-[150px_minmax(0,1fr)] gap-x-3 px-4 py-1 text-[13px] [&>dd]:flex [&>dd]:min-h-9 [&>dd]:items-center [&>dd]:border-b [&>dd]:border-ln [&>dt]:flex [&>dt]:min-h-9 [&>dt]:items-center [&>dt]:border-b [&>dt]:border-ln [&>dt]:text-sub">
-            <Row label="Account" value={a ? account : <Loading />} />
-            <Row label="Email" value={a ? (a.ownerEmail ?? "not shared by this key") : <Loading />} />
-            <Row label="Key" value={a ? a.keyName : <Loading />} />
-            <Row label="Key prefix" value={a ? `${a.keyPrefix}…` : <Loading />} />
-            <Row label="Environment" value={a ? a.env : <Loading />} />
-            <Row label="Scopes" value={a ? (a.scopes.length ? a.scopes.join(", ") : "none") : <Loading />} />
-            <Row label="Plan" value={a ? a.planName : <Loading />} />
-            <Row label="Server as of" value={a ? a.asOf : <Loading />} title={a?.asOf ?? undefined} />
+            <Row label="Account" value={a ? account : missing} />
+            <Row label="Email" value={a ? (a.ownerEmail ?? "not shared by this key") : missing} />
+            <Row label="Key" value={a ? a.keyName : missing} />
+            <Row label="Key prefix" value={a ? `${a.keyPrefix}…` : missing} />
+            <Row label="Environment" value={a ? a.env : missing} />
+            <Row label="Scopes" value={a ? (a.scopes.length ? a.scopes.join(", ") : "none") : missing} />
+            <Row label="Plan" value={a ? a.planName : missing} />
+            <Row label="Server as of" value={a ? a.asOf : missing} title={a?.asOf ?? undefined} />
           </dl>
         )}
         <p className="px-4 pb-3 pt-1 text-xs text-sub">

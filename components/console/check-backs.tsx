@@ -62,7 +62,8 @@ function CheckBacksView({ lists, isSample }: { lists: CheckBackLists; isSample: 
   const venues = useMemo(() => [...new Set(data.map((c) => c.venue))].sort(), [data]);
   const decisions = useMemo(() => [...new Set(data.map((c) => c.decision))], [data]);
 
-  const sum = (xs: CheckBack[]) => xs.reduce((a, c) => a + (c.effectUsd ?? 0), 0);
+  const sum = (xs: CheckBack[]) => xs.filter((c) => c.effectUsd != null).reduce((a, c) => a + (c.effectUsd as number), 0);
+  const unpriced = settled.filter((c) => c.effectUsd == null).length;
   const savedUsd = sum(settled.filter((c) => c.outcome === "saved"));
   const missedUsd = sum(settled.filter((c) => c.outcome === "missed"));
   const madeUsd = sum(settled.filter((c) => c.outcome === "correct_take"));
@@ -97,6 +98,7 @@ function CheckBacksView({ lists, isSample }: { lists: CheckBackLists; isSample: 
         ) : null}
         . Settled skips <b className="font-medium text-ink">saved {usd(savedUsd, false)}</b> and missed <b className="font-medium text-ink">{usd(Math.abs(missedUsd), false)}</b>; trades made{" "}
         <b className="font-medium text-ink">{usd(madeUsd, false)}</b> and lost <b className="font-medium text-ink">{usd(Math.abs(lostUsd), false)}</b>.
+        {unpriced ? ` ${unpriced} settled ${unpriced === 1 ? "row came" : "rows came"} back without a dollar effect and ${unpriced === 1 ? "is" : "are"} left out of these totals.` : null}
       </p>
       <StatStrip label="Check-backs at a glance" className="mb-4">
         <Stat size="sm" label="Pending" value={pending.length} context={next ? `next ${next.due}` : "none due"} />

@@ -66,7 +66,7 @@ export function Cases() {
   const r = useCasesList(sort, q);
   return (
     <Gate r={r} title="Cases">
-      {(page) => <CasesView page={page} isSample={r.isSample} sort={sort} onSort={setSort} q={typed} onQuery={setTyped} hasMore={r.hasMore} onLoadMore={r.loadMore} />}
+      {(page) => <CasesView page={page} isSample={r.isSample} sort={sort} onSort={setSort} q={typed} onQuery={setTyped} hasMore={r.hasMore} onLoadMore={r.loadMore} error={r.error} onRetry={r.retry} />}
     </Gate>
   );
 }
@@ -80,6 +80,8 @@ function CasesView({
   onQuery,
   hasMore,
   onLoadMore,
+  error,
+  onRetry,
 }: {
   page: CasesPage;
   isSample: boolean;
@@ -89,6 +91,9 @@ function CasesView({
   onQuery: (q: string) => void;
   hasMore: boolean;
   onLoadMore: () => void;
+  /** A failed page fetch: shown beside the rows already loaded, never in place of them. */
+  error: string | null;
+  onRetry?: () => void;
 }) {
   const { openPanel, subject } = useConsole();
   const scroller = useRef<HTMLDivElement>(null);
@@ -181,7 +186,15 @@ function CasesView({
             </tbody>
           </Table>
         ) : (
-          <EmptyState title="No cases match">{q ? "Clear the search, or sort by another column." : "This key has no cases yet."}</EmptyState>
+          <EmptyState title="No cases match">
+            {q
+              ? "Clear the search, or sort by another column."
+              : subject
+                ? `No loaded case belongs to ${subject}. The API has no subject filter, so clear the subject filter to see the rest.`
+                : hasMore
+                  ? "Nothing on this page. Load more to reach the rest."
+                  : "This key has no cases yet."}
+          </EmptyState>
         )}
       </div>
       <div className="flex h-10 flex-none items-center gap-1.5 border-t border-ln text-sub">
@@ -196,9 +209,19 @@ function CasesView({
         <span className="m text-review" title={allLoaded ? undefined : "On the rows loaded so far"}>
           {rev} {rev === 1 ? "needs" : "need"} review
         </span>
+        {error ? (
+          <span className="m max-w-[40%] truncate text-loss" title={error}>
+            {error}
+          </span>
+        ) : null}
         {hasMore ? (
-          <button type="button" className="btn ml-auto" onClick={onLoadMore}>
+          <button type="button" className={error ? "btn" : "btn ml-auto"} onClick={onLoadMore}>
             Load more
+          </button>
+        ) : null}
+        {error && onRetry ? (
+          <button type="button" className="btn ml-auto" onClick={onRetry}>
+            Retry
           </button>
         ) : null}
       </div>

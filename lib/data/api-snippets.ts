@@ -12,7 +12,11 @@ export const API_SNIPPETS: Record<string, [string, string, string]> = {
   "check-backs": [`curl "${API_BASE}/v1/checkbacks?view=joined&status=pending" -H "Authorization: Bearer $PRIOR_KEY"`, 'prior.check_backs.list(status="pending")', "prior check-backs list --pending"],
   evals: [`curl "${API_BASE}/v1/evals" -H "Authorization: Bearer $PRIOR_KEY"`, "prior.evals.list()", "prior eval list"],
   adapters: [`curl "${API_BASE}/v1/adapters" -H "Authorization: Bearer $PRIOR_KEY"`, "prior.adapters.list()", "prior adapters list"],
-  playground: [`curl -X POST "${API_BASE}/v1/recall" -H "Authorization: Bearer $PRIOR_KEY"`, 'prior.check(token="MOODENG", side="buy")', "prior check MOODENG --side buy"],
+  playground: [
+    `curl -X POST "${API_BASE}/v1/recall" \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{"snapshot":{"seen_at":"2026-12-01T09:00:00.000Z","facts":{"return_24h_pct":3.5}}}'`,
+    'prior.check(token="MOODENG", side="buy")',
+    "prior check MOODENG --side buy",
+  ],
   usage: [`curl "${API_BASE}/v1/usage?range=30d" -H "Authorization: Bearer $PRIOR_KEY"`, 'prior.usage.get(range="30d")', "prior usage --range 30d"],
   settings: [`curl "${API_BASE}/v1/whoami" -H "Authorization: Bearer $PRIOR_KEY"`, "prior.whoami()", "prior whoami"],
 };
