@@ -120,4 +120,169 @@ describe("session keys", () => {
     const { getSessionKey } = await load();
     await expect(getSessionKey(q)).rejects.toSatisfy((e: { message: string }) => !e.message.includes("pr_"));
   });
+
+  describe("guest sandboxes", () => {
+    const guest = (n = 0) => {
+      minted += 1;
+      return new Response(
+        JSON.stringify({
+          token: `pr_ses_${minted}`,
+          key_id: `key_${minted}`,
+          expires_at: new Date(Date.now() + 3600 * 1000).toISOString(),
+          agent_id: n ? `guest_${n}` : `guest_${minted}`,
+        }),
+        { status: 201, headers: { "content-type": "application/json" } },
+      );
+    };
+    const building = (agentId = "guest_9") =>
+      new Response(JSON.stringify({ agent_id: agentId, status: "building", poll_after_ms: 1500 }), {
+        status: 202,
+        headers: { "content-type": "application/json" },
+      });
+    const status = (code: number, body: unknown = {}) => new Response(JSON.stringify(body), { status: code, headers: { "content-type": "application/json" } });
+
+    it("claims one sandbox at the click and reuses it afterwards", async () => {
+      mockUpstream(() => guest());
+      const { claimGuestSandbox } = await load();
+      const first = await claimGuestSandbox("gst_1");
+      const again = await claimGuestSandbox("gst_1");
+      expect(first.state).toBe("ready");
+      expect(again.state).toBe("ready");
+      expect(first.state === "ready" && first.sandbox.agentId).toBe("guest_1");
+      expect(again.state === "ready" && again.sandbox.token).toBe(first.state === "ready" && first.sandbox.token);
+      expect(calls).toHaveLength(1);
+      expect(calls[0]!.url).toBe(`${API}/v1/provision/guest-sandbox`);
+      expect(calls[0]!.init.method).toBe("POST");
+    });
+
+    it("answers warming for a 202 and keeps the id it was given", async () => {
+      mockUpstream(() => building("guest_7"));
+      const { claimGuestSandbox, guestSandboxState, _guestSandboxCount } = await load();
+      await expect(claimGuestSandbox("gst_1")).resolves.toEqual({ state: "warming" });
+      expect(guestSandboxState("gst_1")).toEqual({ state: "warming" });
+      expect(_guestSandboxCount()).toBe(0);
+    });
+
+    it("polls the id it was given, and only after the pool asked it to wait", async () => {
+      let asked = 0;
+      mockUpstream(() => (++asked === 1 ? building("guest_7") : guest(7)));
+      const { claimGuestSandbox } = await load();
+      expect((await claimGuestSandbox("gst_1")).state).toBe("warming");
+      // Too early to poll: the pool said 1500ms, and no call is made in front of that.
+      expect((await claimGuestSandbox("gst_1")).state).toBe("warming");
+      expect(calls).toHaveLength(1);
+      vi.setSystemTime(Date.now() + 1500);
+      const ready = await claimGuestSandbox("gst_1");
+      expect(ready.state === "ready" && ready.sandbox.agentId).toBe("guest_7");
+      expect(calls).toHaveLength(2);
+      expect(calls[1]!.url).toBe(`${API}/v1/provision/guest-sandbox/guest_7`);
+      expect(calls[1]!.init.method).toBe("GET");
+    });
+
+    it("never claims twice while one build is in flight", async () => {
+      mockUpstream(() => building("guest_7"));
+      const { claimGuestSandbox } = await load();
+      await claimGuestSandbox("gst_1");
+      vi.setSystemTime(Date.now() + 10_000);
+      await claimGuestSandbox("gst_1");
+      expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET"]);
+      expect(calls[1]!.url).toBe(`${API}/v1/provision/guest-sandbox/guest_7`);
+    });
+
+    it("asks again when the reserved sandbox was claimed between calls", async () => {
+      let asked = 0;
+      mockUpstream(() => {
+        asked += 1;
+        return asked === 1 ? building("guest_7") : asked === 2 ? status(409, { error: { type: "conflict" } }) : guest(8);
+      });
+      const { claimGuestSandbox } = await load();
+      expect((await claimGuestSandbox("gst_1")).state).toBe("warming");
+      vi.setSystemTime(Date.now() + 1500);
+      expect((await claimGuestSandbox("gst_1")).state).toBe("ready");
+      expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST"]);
+    });
+
+    it("starts a fresh claim when the reserved sandbox is gone", async () => {
+      let asked = 0;
+      mockUpstream(() => {
+        asked += 1;
+        return asked === 1 ? building("guest_7") : asked === 2 ? status(404, { error: { type: "not_found" } }) : guest(8);
+      });
+      const { claimGuestSandbox } = await load();
+      await claimGuestSandbox("gst_1");
+      vi.setSystemTime(Date.now() + 1500);
+      expect((await claimGuestSandbox("gst_1")).state).toBe("warming");
+      expect(calls).toHaveLength(2);
+      const fresh = await claimGuestSandbox("gst_1");
+      expect(fresh.state === "ready" && fresh.sandbox.agentId).toBe("guest_8");
+      expect(calls.map((c) => c.init.method)).toEqual(["POST", "GET", "POST"]);
+    });
+
+    it("does not hold the click for a pool that never answers", async () => {
+      mockUpstream(
+        (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+          }),
+      );
+      const { claimGuestSandbox } = await load();
+      await expect(claimGuestSandbox("gst_1")).resolves.toEqual({ state: "warming" });
+      const sent = new Headers(calls[0]!.init.headers).get("authorization");
+      expect(sent).toBe(`Bearer ${SERVICE}`);
+    }, 10_000);
+
+    it("claims a fresh sandbox once the first is nearly spent", async () => {
+      mockUpstream(() => guest());
+      const { claimGuestSandbox, guestSandboxState } = await load();
+      await claimGuestSandbox("gst_1");
+      vi.setSystemTime(new Date(Date.now() + 49 * 60_000));
+      expect(guestSandboxState("gst_1")).toEqual({ state: "warming" });
+      const later = await claimGuestSandbox("gst_1");
+      expect(later.state === "ready" && later.sandbox.agentId).toBe("guest_2");
+      expect(calls).toHaveLength(2);
+    });
+
+    it("claims per guest, never across guests", async () => {
+      mockUpstream(() => guest());
+      const { claimGuestSandbox, _guestSandboxCount } = await load();
+      await claimGuestSandbox("gst_1");
+      await claimGuestSandbox("gst_2");
+      expect(_guestSandboxCount()).toBe(2);
+      expect(calls).toHaveLength(2);
+    });
+
+    it("claims another sandbox after one was refused", async () => {
+      mockUpstream(() => guest());
+      const { claimGuestSandbox, forgetGuestSandbox } = await load();
+      await claimGuestSandbox("gst_1");
+      forgetGuestSandbox("gst_1");
+      const fresh = await claimGuestSandbox("gst_1");
+      expect(fresh.state === "ready" && fresh.sandbox.token).toBe("pr_ses_2");
+    });
+
+    it("forgets a build too, so a refused guest is not left polling it", async () => {
+      let asked = 0;
+      mockUpstream(() => (++asked === 2 ? guest(8) : building("guest_7")));
+      const { claimGuestSandbox, forgetGuestSandbox } = await load();
+      await claimGuestSandbox("gst_1");
+      forgetGuestSandbox("gst_1");
+      vi.setSystemTime(Date.now() + 5000);
+      const fresh = await claimGuestSandbox("gst_1");
+      expect(fresh.state === "ready" && fresh.sandbox.agentId).toBe("guest_8");
+      expect(calls.map((c) => c.init.method)).toEqual(["POST", "POST"]);
+    });
+
+    it("treats a sandbox body with no agent id as warming rather than a sandbox", async () => {
+      mockUpstream(() => new Response(JSON.stringify({ token: "pr_ses_1", key_id: "key_1", expires_at: new Date(Date.now() + 3600_000).toISOString() }), { status: 201 }));
+      const { claimGuestSandbox, _guestSandboxCount } = await load();
+      await expect(claimGuestSandbox("gst_1")).resolves.toEqual({ state: "warming" });
+      expect(_guestSandboxCount()).toBe(0);
+    });
+
+    it("leaves a guest warming when the claim is refused", async () => {
+      mockUpstream(() => status(403, { error: { type: "forbidden_scope" } }));
+      const { claimGuestSandbox } = await load();
+      await expect(claimGuestSandbox("gst_1")).resolves.toEqual({ state: "warming" });
+    });
+  });
 });

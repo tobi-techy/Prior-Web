@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 import { authClient } from "@/lib/auth/client";
+import { GuestButton } from "./guest-button";
 import { OAuthButtons } from "./oauth-buttons";
 
 type Phase = "idle" | "sending" | "sent" | "error";
 
-export function SignUpForm({ next, github }: { next: string; github: boolean }) {
+export function SignUpForm({ next, github, guest }: { next: string; github: boolean; guest: boolean }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -32,7 +33,8 @@ export function SignUpForm({ next, github }: { next: string; github: boolean }) 
   }
 
   return (
-    <form className="au-form" noValidate onSubmit={sendLink}>
+    <>
+      <form className="au-form" noValidate onSubmit={sendLink}>
       <div className="au-form__head">
         <h1 className="au-title">Create your account</h1>
         <p className="au-form__sub">Free for one agent and 10,000 Cases a month.</p>
@@ -120,6 +122,8 @@ export function SignUpForm({ next, github }: { next: string; github: boolean }) 
           Sign in
         </Link>
       </p>
-    </form>
+      </form>
+      {guest ? <GuestButton /> : null}
+    </>
   );
 }

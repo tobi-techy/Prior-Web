@@ -14,6 +14,7 @@ import { AGENTS } from "@/lib/data/agents";
 import { useWhoAmI } from "@/lib/hooks/data";
 import { DEV_NAV, NAV, type NavItem } from "@/lib/nav";
 import { useConsole } from "@/lib/state/console-context";
+import { useGuest } from "@/lib/state/guest-context";
 import { useThemeMode } from "./theme-toggle";
 import { useDismiss } from "./use-dismiss";
 
@@ -183,14 +184,15 @@ function AgentSwitcher({ agents, activeAgentId, signedIn }: { agents: SidebarAge
 /** Name, email and Sign out. Signing out revokes this user's session keys before the cookie is dropped. */
 function AccountMenu({ user }: { user: SidebarUser | null }) {
   const router = useRouter();
+  const guest = useGuest();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
   const who = useWhoAmI().data;
-  // Signed in: the account's own name. Single-mode live: the key's owner from GET /v1/whoami. Sample: the demo name.
-  const name = user?.name || user?.email || (isLive ? (who ? (who.ownerName ?? who.keyName) : "Account") : "Tobiloba Omotade");
+  // Signed in: the account's own name. Single-mode live: the key's owner from GET /v1/whoami. A guest: "Guest". Sample: the demo name.
+  const name = user?.name || user?.email || (guest ? "Guest" : isLive ? (who ? (who.ownerName ?? who.keyName) : "Account") : "Tobiloba Omotade");
   const initials = name
     .split(/\s+/)
     .map((w) => w[0])

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { continueAsGuest } from "@/app/actions/guest";
 import { CopyPromptButton } from "./copy-buttons";
 import { HeroDashboard } from "./hero-dashboard";
 import { Logo } from "./logo";
@@ -44,6 +45,11 @@ export function Hero() {
             </Link>
             <CopyPromptButton label="Copy setup prompt" />
           </div>
+          <form action={continueAsGuest} className="mk-guest">
+            <button className="mk-btn mk-btn--sm" type="submit">
+              Try the live console →
+            </button>
+          </form>
           <p className="mk-hint">Paste it into Claude Code, Cursor or your agent to set up Prior.</p>
           <ul className="mk-works" aria-label="Works with">
             {WORKS.map((w) => (

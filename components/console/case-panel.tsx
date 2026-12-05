@@ -13,6 +13,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Coin, VenueLogo } from "@/components/ui/coin";
 import { Term } from "@/components/ui/term";
 import { API_SNIPPETS } from "@/lib/data/api-snippets";
+import { useGuest } from "@/lib/state/guest-context";
 import type { CaseDetail, DecisionInput } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
 import { Timeline } from "./timeline";
@@ -34,6 +35,7 @@ function Kv({ label, children }: { label: React.ReactNode; children: React.React
 /** Case slide-over: snapshot, what Prior recalled, outcome, review reason and the replay audit. */
 export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOpenCase, onOpenRule }: { detail: CaseDetail | null; loading?: string | null; open: boolean; onClose: () => void; onPrev?: () => void; onNext?: () => void; onOpenCase: (id: string) => void; onOpenRule: (id: string) => void }) {
   const { dev } = useViewMode();
+  const guest = useGuest();
   const [tab, setTab] = useState<Tab>("overview");
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
   const [override, setOverride] = useState<Record<string, "retire" | "keep">>({});
@@ -286,6 +288,8 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   <button
                     type="button"
                     className="btn"
+                    disabled={guest}
+                    title={guest ? "Sign in to do this" : undefined}
                     onClick={() => {
                       setRerun(true);
                       if (isLive) void mutate(resourceKey.replay(detail.id)).finally(() => setRerun(false));

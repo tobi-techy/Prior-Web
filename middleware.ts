@@ -1,15 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 import { COOKIE_PREFIX } from "@/lib/auth/constants";
+import { GUEST_COOKIE, guestEnabled } from "@/lib/auth/guest-cookie";
 import { decide } from "@/lib/auth/middleware-policy";
 import { authMode } from "@/lib/auth/mode";
 
 /**
  * Two jobs on every page and API answer:
  *
- * 1. Accounts (AUTH_MODE=multi): every console route needs a session and the Prior proxy answers 401
- *    without one. The cookie is only checked, not validated, to keep this cheap; lib/auth/session.ts
- *    validates it against the database before any console page renders. Single mode lets all through.
+ * 1. Accounts (AUTH_MODE=multi): every console route needs a session (or, with guest mode on, a guest
+ *    cookie) and the Prior proxy answers 401 without one. Cookies are only checked, not validated, to
+ *    keep this cheap; lib/auth/session.ts validates the session and lib/auth/guest.ts the guest
+ *    signature before any console page renders. Single mode lets all through.
  *
  * 2. Security headers, with a per-request nonce for Next's own inline scripts (and next-themes' theme
  *    script, which reads it from the x-nonce request header). The browser talks only to this origin:
@@ -22,12 +24,18 @@ import { authMode } from "@/lib/auth/mode";
  * Everything is read per request: on Workers, vars reach process.env only inside a request.
  */
 export function middleware(req: NextRequest) {
+  const hasSessionCookie = Boolean(getSessionCookie(req, { cookiePrefix: COOKIE_PREFIX }));
+  const hasGuestCookie = Boolean(req.cookies.get(GUEST_COOKIE));
   const verdict = decide({
     pathname: req.nextUrl.pathname,
     search: req.nextUrl.search,
     mode: authMode(),
-    hasSessionCookie: Boolean(getSessionCookie(req, { cookiePrefix: COOKIE_PREFIX })),
+    hasSessionCookie,
+    hasGuestCookie,
+    guestEnabled: guestEnabled(),
   });
+  // A guest who signs in keeps their sandbox cookie no further: the account session takes over.
+  const dropGuest = hasSessionCookie && hasGuestCookie;
 
   const nonce = btoa(crypto.randomUUID());
   const dev = process.env.NODE_ENV === "development";
@@ -63,6 +71,8 @@ export function middleware(req: NextRequest) {
     headers.set("content-security-policy", csp);
     res = NextResponse.next({ request: { headers } });
   }
+
+  if (dropGuest && verdict.type !== "unauthorized") res.cookies.delete({ name: GUEST_COOKIE, path: "/" });
 
   res.headers.set("Content-Security-Policy", csp);
   if (https) res.headers.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");

@@ -3,7 +3,7 @@ import { isMultiAuth } from "@/lib/auth/mode";
 import { isLive } from "../config";
 import { DEFAULT_CASE_SORT, fetchKey, key } from "../resources";
 import { keepAlive } from "./runtime";
-import { serverTransport } from "./upstream";
+import { serverTransport } from "./rsc";
 
 let warmed = false;
 

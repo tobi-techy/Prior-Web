@@ -3,10 +3,10 @@ import { PriorApiError } from "../errors";
 import { resolveAccess, type Access } from "../server/access";
 import type { CacheState, Entry } from "../server/cache";
 import { logLine } from "../server/log";
-import { forgetSessionKey, getSessionKey } from "../server/session-keys";
+import { claimGuestSandbox, forgetGuestSandbox, forgetSessionKey, getSessionKey } from "../server/session-keys";
 import { callWithState, type CallOptions } from "../server/upstream";
 import { warmOnce } from "../server/warm";
-import { policyFor } from "./policy";
+import { guestAllows, policyFor } from "./policy";
 
 const MAX_BODY = 64 * 1024;
 
@@ -14,12 +14,20 @@ const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
 
 /**
- * One call upstream with the caller's token, scoped to their agent's cache. A 401 means the session
- * key was refused: forget it, mint one fresh key and retry once. A second 401 is passed through.
+ * One call upstream with the caller's token, scoped to their agent's cache. A 401 means the key was
+ * refused (spent, or its sandbox reaped): forget it, get one fresh and retry once. A second 401 is
+ * passed through.
  */
 async function forward(path: string, init: CallOptions, access: Access): Promise<[Entry, CacheState]> {
   const first = await callWithState(path, init);
-  if (first[0].status !== 401 || access.mode !== "multi") return first;
+  if (first[0].status !== 401) return first;
+  if (access.mode === "guest" || access.mode === "guest_demo") {
+    forgetGuestSandbox(access.guestId);
+    const sandbox = await claimGuestSandbox(access.guestId);
+    // Still warming: hand the refusal back as it came, the guest reads on the demo agent meanwhile.
+    return sandbox.state === "ready" ? callWithState(path, { ...init, token: sandbox.sandbox.token, scope: sandbox.sandbox.agentId }) : first;
+  }
+  if (access.mode !== "multi") return first;
   forgetSessionKey(access.userId, access.agentId);
   const key = await getSessionKey({ userId: access.userId, accountId: access.accountId, agentId: access.agentId });
   return callWithState(path, { ...init, token: key.token });
@@ -27,7 +35,9 @@ async function forward(path: string, init: CallOptions, access: Access): Promise
 
 /**
  * Forwards one browser call to the Prior API with the caller's own authority.
- * Signed out answers 401 JSON without reaching the API; mid-onboarding answers 409 JSON.
+ * Signed out answers 401 JSON without reaching the API; mid-onboarding answers 409 JSON; a guest
+ * asking for anything beyond reads, recall and the rule gate answers 403 without reaching the API,
+ * and so does a guest whose sandbox is still warming.
  * Passes the query string and the upstream status and JSON body through; adds Cache-Control per path.
  * Never forwards browser headers (cookies, Authorization) upstream, and never echoes upstream headers back.
  */
@@ -55,6 +65,16 @@ export async function proxy(req: Request, segments: string[]): Promise<Response>
       return json(e.status, { error: { type: e.type, message: e.message } });
     }
     throw e;
+  }
+
+  // Warming is read-only: the demo agent is shared, so even the rule gate waits for the sandbox.
+  if (access.mode === "guest_demo" && method !== "GET") {
+    log(403, "none", "guest_read_only");
+    return json(403, { error: { type: "guest_read_only", message: "Your own copy is still starting; sign in to change this now" } });
+  }
+  if (access.mode === "guest" && !guestAllows(method, path)) {
+    log(403, "none", "guest_read_only");
+    return json(403, { error: { type: "guest_read_only", message: "Sign in to change this on your own agent" } });
   }
 
   let body: string | undefined;

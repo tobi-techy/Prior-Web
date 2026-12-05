@@ -128,7 +128,11 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
           {keys.length} keys, {active.length} active. Last used {isLive ? (lastDay ?? "never") : relMinutes(last)}.
         </p>
         <SampleChip show={isSample} />
-        <button type="button" className="btn btn-ink ml-auto" onClick={() => setOpen(true)}>
+        <button
+          type="button"
+          className="btn btn-ink ml-auto"
+          onClick={() => setOpen(true)}
+        >
           Create key
         </button>
       </div>

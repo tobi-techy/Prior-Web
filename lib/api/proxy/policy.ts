@@ -47,12 +47,25 @@ const RULES: Rule[] = [
   { method: "POST", pattern: p("/v1/keys"), fresh: 0 },
   { method: "POST", pattern: p("/v1/keys/:id/revoke"), fresh: 0 },
   { method: "POST", pattern: p("/v1/cases/:id/replay"), fresh: 0 },
-  { method: "POST", pattern: p("/v1/rules/:id/(approve|pause)"), fresh: 0 },
+  { method: "POST", pattern: p("/v1/rules/:id/(approve|pause|reject)"), fresh: 0 },
   { method: "POST", pattern: p("/v1/recall"), fresh: 0 },
 ];
 
 const cacheControl = (r: Rule) =>
   r.fresh === 0 ? "no-store" : r.shared ? `public, max-age=${r.fresh}` : `private, max-age=${r.fresh}, stale-while-revalidate=${r.fresh * 2}`;
+
+/** Routes a guest may call: every read, recall, and the rule gate. Nothing else reaches the API. */
+const GUEST_POST = [/^\/v1\/recall$/, /^\/v1\/rules\/[^/]+\/(?:approve|pause|reject)$/];
+
+/**
+ * Whether a guest may make this call. Only ever consulted for a path the policy already allowed, so
+ * "read" means "an allowed GET": a guest can see the demo sandbox but cannot create or revoke keys,
+ * replay a case, or touch anything outside the gate.
+ */
+export function guestAllows(method: string, path: string): boolean {
+  if (method === "GET") return true;
+  return GUEST_POST.some((r) => r.test(path));
+}
 
 /** The policy for an allowed call (path without query), or null when the proxy refuses it. */
 export function policyFor(method: string, path: string): Policy | null {

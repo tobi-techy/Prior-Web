@@ -1,7 +1,6 @@
 import "server-only";
-import { errorFrom, PriorApiError } from "../errors";
+import { PriorApiError } from "../errors";
 import { policyFor } from "../proxy/policy";
-import type { Transport } from "../transport";
 import { cachedWithState, invalidate, type CacheState, type Entry } from "./cache";
 
 /**
@@ -114,14 +113,3 @@ export async function callWithState(path: string, init: CallOptions = {}): Promi
 export async function call(path: string, init: CallOptions = {}): Promise<Entry> {
   return (await callWithState(path, init))[0];
 }
-
-/** Server transport for React Server Components: same contract as the browser one, no proxy hop. */
-export const serverTransport: Transport = async (path, init) => {
-  const entry = await call(path, { method: init?.method, body: init?.body !== undefined ? JSON.stringify(init.body) : undefined, signal: init?.signal });
-  let body: unknown = null;
-  try {
-    body = JSON.parse(entry.body);
-  } catch {}
-  if (entry.status >= 300) throw errorFrom(entry.status, body);
-  return body;
-};

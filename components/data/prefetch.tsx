@@ -4,7 +4,7 @@ import { ScreenSkeleton } from "./screen-state";
 import { SWRConfig } from "swr";
 import { isLive } from "@/lib/api/config";
 import { fetchKey } from "@/lib/api/resources";
-import { serverTransport } from "@/lib/api/server/upstream";
+import { serverTransport } from "@/lib/api/server/rsc";
 import { warmOnce } from "@/lib/api/server/warm";
 
 /** How long the server waits for data before streaming the screen without it. */
