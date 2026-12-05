@@ -1,0 +1,344 @@
+"use client";
+
+import { useState } from "react";
+import { useSWRConfig } from "swr";
+import { isLive } from "@/lib/api/config";
+import { key as resourceKey } from "@/lib/api/resources";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { CodeBlock } from "@/components/ui/code-block";
+import { CopyButton, CopyId } from "@/components/ui/copy-id";
+import { Icon } from "@/components/ui/icon";
+import { SlideOver } from "@/components/ui/slide-over";
+import { Tabs } from "@/components/ui/tabs";
+import { Coin, VenueLogo } from "@/components/ui/coin";
+import { Term } from "@/components/ui/term";
+import { API_SNIPPETS } from "@/lib/data/api-snippets";
+import type { CaseDetail, DecisionInput } from "@/lib/types";
+import { useViewMode } from "@/lib/view-mode";
+import { Timeline } from "./timeline";
+import { ViewModeToggle } from "./view-mode-toggle";
+
+type Tab = "overview" | "json" | "api" | "trace";
+
+const RESULT: Record<DecisionInput["result"], [string, BadgeTone]> = { tripped: ["Tripped", "loss"], passed: ["Passed", "neutral"], info: ["Read", "neutral"] };
+
+function Kv({ label, children }: { label: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="flex min-h-[34px] items-center gap-2.5 border-b border-ln">
+      {label}
+      <span className="ml-auto text-ink">{children}</span>
+    </div>
+  );
+}
+
+/** Case slide-over: snapshot, what Prior recalled, outcome, review reason and the replay audit. */
+export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOpenCase, onOpenRule }: { detail: CaseDetail | null; loading?: string | null; open: boolean; onClose: () => void; onPrev?: () => void; onNext?: () => void; onOpenCase: (id: string) => void; onOpenRule: (id: string) => void }) {
+  const { dev } = useViewMode();
+  const [tab, setTab] = useState<Tab>("overview");
+  const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
+  const [override, setOverride] = useState<Record<string, "retire" | "keep">>({});
+  const [rerun, setRerun] = useState(false);
+  const { mutate } = useSWRConfig();
+  if (!detail)
+    return (
+      <SlideOver open={open && !!loading} onClose={onClose} title="Case">
+        <p className="text-sub" role="status">
+          {loading}
+        </p>
+      </SlideOver>
+    );
+  const isReviewed = reviewed[detail.id];
+  const ovr = override[detail.id];
+  const t: Tab = dev ? tab : "overview";
+  const snip = detail.id === "case_8f3a21" ? API_SNIPPETS.case! : (API_SNIPPETS.case!.map((s) => s.replaceAll("case_8f3a21", detail.id)) as [string, string, string]);
+
+  return (
+    <SlideOver
+      open={open}
+      onClose={() => (setTab("overview"), onClose())}
+      onPrev={onPrev}
+      onNext={onNext}
+      title={detail.title}
+      meta={
+        <>
+          {dev ? <CopyId id={detail.id} /> : null}
+          {detail.review ? isReviewed ? <Badge tone="win">Reviewed</Badge> : <Badge tone="review">Needs review</Badge> : <Badge>Settled</Badge>}
+        </>
+      }
+      tabs={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {dev ? (
+            <Tabs<Tab>
+              label="Case view"
+              value={tab}
+              onChange={setTab}
+              items={[
+                { id: "overview", label: "Overview" },
+                { id: "json", label: "JSON" },
+                { id: "api", label: "API" },
+                { id: "trace", label: "Trace" },
+              ]}
+            />
+          ) : (
+            <span className="text-xs text-sub">Switch to Developer view for ids, JSON, API calls and the trace.</span>
+          )}
+          <ViewModeToggle size="sm" />
+        </div>
+      }
+    >
+      {t === "trace" ? (
+        <div>
+          <p className="mb-3 text-sub">{detail.trace.length ? "Every step Prior ran for this decision, in order. Times are WAT." : "The per-step trace of the original recall is not stored by the API yet. The replay audit below re-runs it at the cutoff."}</p>
+          <div className="overflow-x-auto">
+            <table className="t [&_td]:h-10 [&_th]:static">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Step</th>
+                  <th className="text-right">ms</th>
+                  <th>Detail</th>
+                </tr>
+              </thead>
+              <tbody className="font-mono text-xs">
+                {detail.trace.map((s) => (
+                  <tr key={s.step}>
+                    <td className="whitespace-nowrap text-sub">{s.at}</td>
+                    <td className="whitespace-nowrap text-ink">{s.step}</td>
+                    <td className="text-right">{s.ms}</td>
+                    <td className="text-tx">{s.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-2 font-mono text-xs text-sub">total {detail.trace.reduce((a, s) => a + s.ms, 0)} ms</p>
+        </div>
+      ) : null}
+      {t === "json" ? <CodeBlock label="Case object" code={JSON.stringify(detail.json, null, 2)} /> : null}
+      {t === "api" ? (
+        <div className="flex flex-col gap-3">
+          {["cURL", "Python", "CLI"].map((l, i) => (
+            <CodeBlock key={l} label={l} code={snip[i]!} />
+          ))}
+        </div>
+      ) : null}
+      {t === "overview" ? (
+        <>
+          <div className="rounded-[10px] border border-ln bg-soft px-3.5 py-3">
+            <p className="lab mb-1.5">Why</p>
+            <p className="text-[15px] leading-[22px] font-medium tracking-[-0.2px] text-ink">{detail.why.headline}</p>
+            <p className="mt-1 text-tx">{detail.why.detail}</p>
+          </div>
+          {detail.review ? (
+            <div className="mt-3 rounded-[10px] bg-review-bg px-3.5 py-3 text-ink">
+              <p className="lab mb-1.5 text-review">Why it needs review</p>
+              <p>{detail.review.reason}</p>
+              {isLive ? null : ovr ? (
+                <p className="mt-2.5 text-sub">{ovr === "retire" ? "Override retired. R-14 now skips wallet_7xk above 30%." : "Override kept at 45% for wallet_7xk."}</p>
+              ) : (
+                <div className="mt-2.5 flex flex-wrap gap-2">
+                  <button type="button" className="btn btn-ink" onClick={() => setOverride((o) => ({ ...o, [detail.id]: "retire" }))}>
+                    {detail.review.primary}
+                  </button>
+                  <button type="button" className="btn" onClick={() => setOverride((o) => ({ ...o, [detail.id]: "keep" }))}>
+                    {detail.review.secondary}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : null}
+
+          <div className="mt-[22px]">
+            <p className="lab mb-1.5">What Prior looked at</p>
+            <div className="overflow-x-auto">
+              <table className="t [&_td]:h-10 [&_th]:static">
+                <thead>
+                  <tr>
+                    <th>Signal</th>
+                    <th className="text-right">Value</th>
+                    <th>Rule limit</th>
+                    <th>
+                      <Term k="margin">Margin</Term>
+                    </th>
+                    <th>Rule</th>
+                    <th className="text-right">Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {detail.inputs.map((i) => (
+                    <tr key={i.signal}>
+                      <td>
+                        <span className="text-ink">{i.plain}</span>
+                        {dev ? <small className="block font-mono text-xs leading-4 text-sub">{i.signal}</small> : null}
+                      </td>
+                      <td className="text-right font-mono text-xs text-ink">{i.value}</td>
+                      <td className="font-mono text-xs whitespace-nowrap">{i.threshold}</td>
+                      <td className="text-xs whitespace-nowrap">{i.margin}</td>
+                      <td>
+                        {i.ruleId ? (
+                          <button type="button" className="copyid" onClick={() => onOpenRule(i.ruleId!)} aria-label={`Open ${i.ruleId}`}>
+                            {i.ruleId}
+                          </button>
+                        ) : null}
+                      </td>
+                      <td className="text-right">
+                        <Badge tone={RESULT[i.result][1]}>{RESULT[i.result][0]}</Badge>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-1.5 text-xs text-sub">
+              Tripped means the value crossed the rule&apos;s limit. Read means Prior used it for sizing or shadow testing only.
+            </p>
+          </div>
+
+          <div className="mt-[22px] grid grid-cols-2 gap-6 max-[1100px]:grid-cols-1">
+            <div>
+              <p className="lab mb-1.5">Outcome</p>
+              {detail.outcome.map((o) => (
+                <Kv key={o.label} label={<span className="text-sub">{o.label === "Decision edge" ? <Term k="excess">Excess vs SOL</Term> : o.label}</span>}>
+                  <span className={`font-mono text-xs ${o.tone === "down" ? "text-loss" : o.tone === "up" ? "text-win" : ""}`}>{o.value}</span>
+                </Kv>
+              ))}
+              <div className="mt-3">
+                <p className="lab mb-1.5">Snapshot</p>
+                {detail.snapshot.map((s) => (
+                  <Kv key={s.label} label={<span className="text-sub">{s.label}</span>}>
+                    <span className="inline-flex items-center gap-1.5">
+                      {s.venue ? <VenueLogo venue="jupiter" /> : null}
+                      <span className="font-mono text-xs">{s.value}</span>
+                    </span>
+                  </Kv>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="lab mb-1.5">Similar past cases</p>
+              {!detail.nearest.length ? <p className="text-sub">Similar past cases are not served by the Prior API yet.</p> : null}
+              {detail.nearest.map((n) => (
+                <button
+                  key={n.caseId}
+                  type="button"
+                  onClick={() => onOpenCase(n.caseId)}
+                  className="flex min-h-11 w-full items-center gap-2.5 border-b border-ln text-left transition-colors hover:bg-soft"
+                >
+                  <Coin coin={n.coin} />
+                  <span className="min-w-0 flex-1">
+                    <span className="text-ink">
+                      {n.decision === "Skip" ? "Skipped" : n.decision === "Sized down" ? "Bought less" : "Bought"} ${n.token}
+                    </span>
+                    <small className="block text-xs leading-4 text-sub">
+                      {dev ? <span className="font-mono">{n.caseId} · </span> : null}
+                      {Math.round(n.similarity * 100)}% alike · {n.settled}
+                    </small>
+                  </span>
+                  <span className="font-mono text-xs text-ink">{n.excess}</span>
+                  <Badge tone={OUTCOME_TONE[n.outcome] ?? "neutral"}>{n.outcome}</Badge>
+                </button>
+              ))}
+              <p className="mt-1.5 text-xs text-sub">The closest settled trades by snapshot. Prior weighs them alongside the rules.</p>
+              <p className="lab mt-4 mb-1.5">What Prior recalled</p>
+              {!detail.recalled.length ? <p className="text-sub">Memory held no rule for this agent at the decision&apos;s cutoff.</p> : null}
+              {detail.recalled.map((r) => (
+                <div key={r.id} className="flex min-h-[34px] items-center gap-2.5 border-b border-ln">
+                  <button type="button" className="copyid" onClick={() => onOpenRule(r.id)} aria-label={`Open ${r.id}`}>
+                    {r.id}
+                  </button>
+                  <span className="min-w-0 truncate text-ink">{r.text}</span>
+                  <span className="ml-auto">{r.result === "Matched" ? <Badge tone="win">Matched</Badge> : <Badge>Did not fire</Badge>}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div className="mt-[22px] rounded-[10px] border border-ln px-3.5 py-3" aria-live="polite">
+            {rerun ? (
+              <p className="m-0 flex min-h-10 items-center gap-2 text-sub">
+                <span className="spin" />
+                Replaying with only what was known at the cutoff…
+              </p>
+            ) : (
+              <>
+                <p className="lab mb-1.5">
+                  <Term k="lookahead">Lookahead audit</Term>
+                </p>
+                <p className="mb-1 flex gap-2 font-medium text-ink">
+                  <Icon name={detail.audit.passed ? "check" : "warn"} className={`mt-0.5 ${detail.audit.passed ? "text-win" : "text-warn"}`} />
+                  {detail.audit.passed ? "Passed." : "Failed."} {detail.replay.headline}
+                </p>
+                <p className="mb-3 text-sub">{detail.audit.line}</p>
+                <Timeline cut={detail.replay.cutoffPct} ticks={detail.replay.ticks} />
+                {dev ? (
+                <dl className="mb-3.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-mono text-xs leading-4">
+                  {detail.replay.facts.map((f) => (
+                    <div key={f.label} className="contents">
+                      <dt className="tracking-[0.04em] text-sub uppercase">{f.label}</dt>
+                      <dd className="text-right text-ink">
+                        {f.value}
+                        {f.note ? <small className="block text-sub">{f.note}</small> : null}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                ) : null}
+                <div className="mb-2.5 flex gap-2">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setRerun(true);
+                      if (isLive) void mutate(resourceKey.replay(detail.id)).finally(() => setRerun(false));
+                      else setTimeout(() => setRerun(false), 600);
+                    }}
+                  >
+                    Run replay again
+                  </button>
+                  {isLive ? null : (
+                    <button type="button" className="btn">
+                      Dispute
+                    </button>
+                  )}
+                </div>
+                {dev ? (
+                  <div className="cli">
+                    <code>{detail.replay.command}</code>
+                    <CopyButton text={detail.replay.command} />
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+          <div className="mt-4 flex justify-end gap-2 border-t border-ln pt-3.5">
+            {isLive ? null : (
+              <button type="button" className="btn">
+                Promote to rule
+              </button>
+            )}
+            {detail.review ? (
+              <button type="button" className="btn btn-ink" onClick={() => setReviewed((r) => ({ ...r, [detail.id]: true }))}>
+                {isReviewed ? (
+                  <>
+                    <Icon name="check" size={14} />
+                    Reviewed
+                  </>
+                ) : (
+                  "Mark reviewed"
+                )}
+              </button>
+            ) : null}
+          </div>
+        </>
+      ) : null}
+    </SlideOver>
+  );
+}
+
+export const OUTCOME_TONE: Record<string, BadgeTone> = {
+  Win: "win",
+  Loss: "loss",
+  Flat: "neutral",
+  "Dump avoided": "miss",
+  "Runner missed": "miss",
+  "Checking back": "check",
+};

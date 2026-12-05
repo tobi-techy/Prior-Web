@@ -51,7 +51,7 @@
   font: 500 11px/1 var(--font-mono); text-transform: uppercase; letter-spacing: var(--tracking-caps); color: var(--ink); }
 .au-tab + .au-tab { border-left: 1px solid var(--border); }
 .au-tab .count { color: var(--subtle); }
-.au-tab[aria-selected="true"] { background: var(--ink); color: #fff; }
+.au-tab[aria-selected="true"], .au-tab[aria-checked="true"] { background: var(--ink); color: #fff; }
 
 /* Badges: 24px, square, a square status mark before the label */
 .au-badge { height: 24px; padding: 0 8px; border-radius: var(--r-badge); display: inline-flex; align-items: center; gap: 6px;
@@ -186,10 +186,10 @@
 .au-warn { display: flex; gap: 8px; align-items: center; color: var(--ink); font-weight: 500; }
 .au-warn::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--review); flex: none; }
 .au-scopes { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--divider); }
-.au-tabs { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--divider); margin-bottom: 12px; scrollbar-width: none; }
-.au-tab { height: 36px; padding: 0 10px; display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; white-space: nowrap; color: var(--subtle); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
-.au-tab:hover { color: var(--ink); }
-.au-tab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+.au-ltabs { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--divider); margin-bottom: 12px; scrollbar-width: none; }
+.au-ltab { height: 36px; padding: 0 10px; display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; white-space: nowrap; color: var(--subtle); border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 500; }
+.au-ltab:hover { color: var(--ink); }
+.au-ltab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--ink); }
 .au-mcpglyph { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--ink); display: grid; place-items: center; font: 600 8px/1 var(--font-mono); color: var(--ink); }
 .au-code { border: 1px solid var(--border); border-radius: var(--r-control); overflow: hidden; margin-bottom: 28px; }
 .au-code__bar { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 0 6px 0 12px; border-bottom: 1px solid var(--divider); background: var(--sidebar); }
@@ -257,7 +257,7 @@
 
 @media (max-width: 760px) {
   .au-app { grid-template-columns: minmax(0, 1fr); }
-  .au-btn, .au-team, .au-switch, .au-nav .au-nav-item, .au-pill button, .au-tab, .au-chip, .au-tab, .au-menu__item { min-height: 44px; height: auto; }
+  .au-btn, .au-team, .au-switch, .au-nav .au-nav-item, .au-pill button, .au-tab, .au-chip, .au-ltab, .au-menu__item { min-height: 44px; height: auto; }
   .au-link { display: inline-flex; align-items: center; min-height: 44px; }
   .au-pill { bottom: 10px; }
   .au-pill button { padding: 0 10px; }

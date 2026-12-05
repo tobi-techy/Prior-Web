@@ -1,7 +1,7 @@
 /** cURL, Python and CLI for each screen, shown in the API drawer. */
 export const API_SNIPPETS: Record<string, [string, string, string]> = {
   home: ['curl https://api.prior.dev/v1/agents -X POST -d \'{"name":"launch-scout"}\' -H "Authorization: Bearer $PRIOR_KEY"', 'p = Prior()\np.agents.create(name="launch-scout")', "prior init --agent launch-scout"],
-  overview: ['curl https://api.prior.dev/v1/stats?range=7d -H "Authorization: Bearer $PRIOR_KEY"', 'prior.stats.get(range="7d")', "prior stats --range 7d"],
+  overview: ['curl https://prior-api.fly.dev/v1/overview?window=7d -H "Authorization: Bearer $PRIOR_KEY"', 'prior.overview(window="7d")', "# no CLI command for the overview yet"],
   cases: ['curl https://api.prior.dev/v1/cases?outcome=loss -H "Authorization: Bearer $PRIOR_KEY"', 'prior.cases.list(outcome="loss")', "prior cases list --outcome loss"],
   case: ['curl https://api.prior.dev/v1/cases/case_8f3a21 -H "Authorization: Bearer $PRIOR_KEY"', 'prior.cases.get("case_8f3a21")', "prior cases get case_8f3a21 --json"],
   memory: ['curl https://api.prior.dev/v1/memory/R-14 -H "Authorization: Bearer $PRIOR_KEY"', 'prior.memory.show("R-14")', "prior memory show R-14"],

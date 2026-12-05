@@ -770,3 +770,39 @@
     transform: translateY(8px);
   }
 }
+
+/* Live data: skeletons, preview chip, live dot */
+@layer components {
+  .skel {
+    background: var(--soft);
+    animation: prior-skel 1.2s ease-in-out infinite alternate;
+  }
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--sub);
+  }
+  .live-dot.is-ok {
+    background: var(--g);
+  }
+  .live-dot.is-warn {
+    background: var(--a);
+  }
+}
+@keyframes prior-skel {
+  to {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    animation: none;
+  }
+}
+@layer components {
+  .kchip-admin {
+    color: var(--ink);
+    border-color: var(--strong);
+  }
+}

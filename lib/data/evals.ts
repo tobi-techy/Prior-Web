@@ -25,3 +25,16 @@ export const EVAL_ARMS = [
   { arm: "Prior", edge: 4.1, win: 58, dumps: 31, missed: 6, pnl: 574 },
   { arm: "Shuffled notes", edge: 0.4, win: 48, dumps: 10, missed: 10, pnl: 56 },
 ];
+
+/** The ablation table above as an EvalReport, so sample and live render through one component. */
+export const SAMPLE_EVAL: import("@/lib/types").EvalReport = {
+  id: "ev_sample",
+  dataset: "Memecoin launches (sample)",
+  mode: "walk_forward",
+  knownAt: "2026-12-02T09:00:00Z",
+  arms: EVAL_ARMS.map((a) => ({ name: a.arm, label: a.arm, cases: 2140, skips: null, winRatePct: a.win, meanExcessPct: a.edge, totalExcessPct: null, lossesAvoidedPct: null, goodTradesMissed: a.missed })),
+  holdout: [],
+  deltas: [],
+  disagreements: 0,
+  synthetic: true,
+};

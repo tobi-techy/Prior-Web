@@ -1,7 +1,7 @@
 /** Shared domain types. These mirror the Prior API objects the console reads. */
 
-export type Decision = "Buy" | "Skip" | "Sized down";
-export type Outcome = "Win" | "Loss" | "Flat" | "Dump avoided" | "Runner missed" | "Checking back";
+export type Decision = "Buy" | "Skip" | "Sized down" | "Sell" | "Bet yes" | "Bet no" | "Long" | "Short" | "Close";
+export type Outcome = "Win" | "Loss" | "Flat" | "Dump avoided" | "Runner missed" | "Rug" | "Resolved yes" | "Resolved no" | "Checking back";
 export type CaseState = "needs_review" | "checking_back" | "settled";
 
 export interface Case {
@@ -24,11 +24,54 @@ export interface Case {
   decidedAt: string;
   needsReview: boolean;
   state: CaseState;
+  /** Return on the position, %. Null until settled or when the API has none. */
+  pnlPct?: number | null;
+  /** Return in excess of the SOL benchmark, %. */
+  excessPct?: number | null;
+  /** True when the API marks the row synthetic (seeded or fixture data). */
+  synthetic?: boolean;
+}
+
+/** One signal Prior read before deciding, against the rule limit it was checked with. */
+export interface DecisionInput {
+  signal: string;
+  /** Plain name for non-developers ("Top 10 holders' share"). */
+  plain: string;
+  value: string;
+  threshold: string;
+  /** Distance from the limit, signed, with units ("+1 pt over"). */
+  margin: string;
+  ruleId: string | null;
+  result: "tripped" | "passed" | "info";
+}
+
+export interface SimilarCase {
+  caseId: string;
+  coin: string;
+  token: string;
+  similarity: number;
+  decision: Decision;
+  outcome: Outcome;
+  excess: string;
+  settled: string;
+}
+
+export interface TraceStep {
+  at: string;
+  step: string;
+  ms: number;
+  detail: string;
 }
 
 export interface CaseDetail {
   id: string;
   title: string;
+  /** Plain-language reason at the top of the panel. */
+  why: { headline: string; detail: string };
+  inputs: DecisionInput[];
+  nearest: SimilarCase[];
+  audit: { passed: boolean; line: string };
+  trace: TraceStep[];
   snapshot: { label: string; value: string; venue?: string }[];
   recalled: { id: string; text: string; result: "Matched" | "Did not fire" }[];
   similarCases: number;
@@ -45,7 +88,7 @@ export interface CaseDetail {
 }
 
 export type RuleStatus = "active" | "proposed" | "paused";
-export type Scope = "Personal" | "Network";
+export type Scope = "Personal" | "Network" | "Agent";
 
 export interface RuleVersion {
   version: string;
@@ -53,6 +96,11 @@ export interface RuleVersion {
   knownAt: string;
   promotedBy: string;
   current: boolean;
+  /** What changed, plainly ("Limit tightened from 45% to 30%"). */
+  change?: string;
+  /** Why it changed, with the evidence that moved it. */
+  reason?: string;
+  kind?: "created" | "tightened" | "loosened" | "resized";
 }
 
 export interface Rule {
@@ -61,11 +109,11 @@ export interface Rule {
   sentence: string;
   scope: Scope;
   status: RuleStatus;
-  /** Fires (or sightings, for proposed rules) per day over the last 7 days. */
-  fires7d: number[];
+  /** Fires (or sightings, for proposed rules) per day over the last 7 days. Null when the API has no daily series. */
+  fires7d: number[] | null;
   firesTotal: number;
   n: number;
-  ci: [number, number];
+  ci: [number, number] | null;
   savedUsd: number | null;
   condition: string;
   effect: string;
@@ -74,10 +122,28 @@ export interface Rule {
   dumpsAvoided: number;
   runnersMissed: number;
   hitRate: number;
-  excess30d: number;
+  excess30d: number | null;
   pausedNote?: string;
+  /** One plain sentence with the dollar effect, for non-developers. */
+  plain: string;
+  /** False discovery rate for the rule's effect, 0 to 1. */
+  fdr: number | null;
+  /** Result on held-out cases the rule never learned from. */
+  holdout: { n: number; excess: number } | null;
+  /** Signal hub the rule reads in the memory graph. */
+  hub: SignalHub | string;
+  /** Days since 21 Nov when the first version was known, for the as-of scrubber. */
+  createdDay: number;
   versions: RuleVersion[];
+  /** Case ids the rule was learned from (live data). */
+  evidenceIds?: string[];
+  /** True when the API marks the rule synthetic. */
+  synthetic?: boolean;
+  /** The API object, for the JSON tab (live data). */
+  json?: Record<string, unknown>;
 }
+
+export type SignalHub = "Holders" | "Liquidity" | "Deployer" | "Age + volume" | "Market regime";
 
 export type SubjectState = "Learning" | "Needs review" | "Checking back" | "Cold start";
 
@@ -87,23 +153,63 @@ export interface Subject {
   address: string;
   cases: number;
   winRate: number;
-  excessVsSol: number;
+  excessVsSol: number | null;
   personalRules: string[];
   lastTrade: string;
   state: SubjectState;
+}
+
+export type CheckBackOutcome = "saved" | "missed" | "correct_take" | "bad_take";
+export type TradeVenue = "Jupiter" | "Raydium" | "Pump.fun" | "Meteora";
+
+/** What decided a trade, from the refuser record: rule:<handle>, screen:<name> or neighbour:<case>. */
+export interface DecidedBy {
+  kind: "rule" | "screen" | "neighbour" | "playbook" | "agent";
+  handle: string;
+  /** Plain reason ("the top 10 holders owned 34%, over R-14's 30% limit"). */
+  plain: string;
 }
 
 export interface CheckBack {
   id: string;
   coin: string;
   token: string;
+  venue: TradeVenue | string;
+  side: "buy" | "sell";
   decision: Decision;
+  /** Size traded, or the size it would have been for a skip. Null when the case has no size. */
+  sizeUsd: number | null;
   caseId: string;
-  horizon: "1h" | "6h" | "24h" | "7d";
+  decidedBy: DecidedBy;
+  horizon: "1h" | "6h" | "24h" | "7d" | string;
   progress: number;
+  /** Short relative due ("in 38m", "Overdue 12m", "2 Dec 09:40"). */
   due: string;
+  /** Minutes from now until due; negative when past. Used to sort. */
+  dueInMin: number;
+  /** Full due time with zone. */
+  dueAt: string;
+  subject: string;
   status: "Checking back" | "Overdue" | "Settled";
-  result: string | null;
+  /** Token price at decision, now, and at settle (null until settled). */
+  price: { decision: number; now: number | null; settle: number | null };
+  /** SOL at decision and at now/settle. */
+  sol: { decision: number; end: number };
+  tokenMovePct: number;
+  solMovePct: number;
+  excessPct: number;
+  outcome: CheckBackOutcome | null;
+  /** Dollar effect: saved or made is positive, lost or missed is negative. */
+  effectUsd: number;
+  memory: { kind: "confirmed" | "loosened" | "proposed" | "counted" | "paused" | "pending"; text: string; ruleId?: string };
+  timeline: { saw: string; decided: string; executed: string | null; checked: string | null };
+  dev: {
+    asOfCutoff: string;
+    evidenceIds: string[];
+    request: Record<string, unknown>;
+    response: Record<string, unknown>;
+    settle: Record<string, unknown> | null;
+  };
 }
 
 export interface EvalRun {
@@ -124,11 +230,13 @@ export interface ApiKey {
   name: string;
   env: "live" | "test";
   last4: string;
-  scopes: ("record" | "recall" | "read")[];
+  /** Public key prefix from the API ("pr_test_e2e756f5"); shown instead of last4 when present. */
+  prefix?: string;
+  scopes: ("record" | "recall" | "read" | "admin")[];
   /** Minutes since last use; null when never used. */
   lastUsedMin: number | null;
   lastUsedAt: string | null;
-  createdBy: string;
+  createdBy: string | null;
   created: string;
   revoked?: string;
 }
@@ -146,22 +254,83 @@ export interface Venue {
   config?: string;
 }
 
+export type OverviewRange = "24h" | "7d" | "30d";
+export interface OverviewKpis {
+  when: string;
+  values: string[];
+  deltas?: { text: string; good: boolean }[];
+}
+
 export interface OverviewData {
-  ranges: Record<"24h" | "7d" | "30d", { when: string; values: string[]; deltas?: { text: string; good: boolean }[] }>;
+  /** Key numbers for the selected window: trades taken, skipped, win rate, losses avoided. */
+  kpis: OverviewKpis;
   savedTotal: string;
   savedDelta: string;
   bars: { day: string; label: string; usd: number }[];
-  health: { score: number; label: string; rulesActive: number; waiting: number };
+  /** score is 0 to 100 for the ring; scoreNote says what it measures. */
+  health: { score: number | null; scoreNote: string; label: string; rulesActive: number; waiting: number };
   healthFacts: { label: string; value: string; tone?: "warn" }[];
   needs: { id: string; title: string; detail: string; actions: { label: string; primary?: boolean; href?: string; action?: string }[] }[];
   changes: { label: string; text: string }[];
-  recent: { coin: string; token: string; decision: Decision | "Skipped" | "Bought"; rule: string | null; result: string; tone: "g" | "r" | "b"; time: string }[];
+  recent: { id?: string; coin: string; token: string; decision: Decision | "Skipped" | "Bought"; rule: string | null; result: string; tone: "g" | "r" | "b" | ""; time: string }[];
   totalDecisions: number;
 }
 
+/** What a screen hook returns. data is undefined only in live mode before the first answer or after a failure. */
 export interface Resource<T> {
-  data: T;
+  data: T | undefined;
   isSample: boolean;
   loading: boolean;
+  /** Plain-language error for the UI, or null. */
   error: string | null;
+  /** Refetch now (live mode). */
+  retry?: () => void;
+}
+
+/** One arm of the walk-forward replay eval (GET /v1/evals/latest). Null means the API reported none. */
+export interface EvalArm {
+  name: string;
+  label: string;
+  cases: number | null;
+  skips: number | null;
+  winRatePct: number | null;
+  meanExcessPct: number | null;
+  totalExcessPct: number | null;
+  lossesAvoidedPct: number | null;
+  goodTradesMissed: number | null;
+}
+
+export interface EvalReport {
+  id: string;
+  dataset: string;
+  mode: string;
+  knownAt: string;
+  arms: EvalArm[];
+  holdout: EvalArm[];
+  deltas: { name: string; meanExcessPct: number | null; ciLow: number | null; ciHigh: number | null }[];
+  disagreements: number;
+  synthetic: boolean;
+}
+
+/** Usage per key over the API's retained window (GET /v1/usage). */
+export interface UsageRow {
+  id: string;
+  day: string;
+  keyId: string;
+  keyName: string;
+  prefix: string | null;
+  calls: number;
+  errors: number;
+}
+
+/** Worker and store liveness from GET /health. */
+export interface HealthStatus {
+  ok: boolean;
+  workerAlive: boolean | null;
+  lastCycleAt: string | null;
+  casesRecorded: number;
+  casesSettled: number;
+  due: number | null;
+  failed: number | null;
+  deferred: number | null;
 }
