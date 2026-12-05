@@ -24,9 +24,9 @@ pnpm dev                     # http://localhost:3000
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `PRIOR_API_URL` | empty | Base URL of the Prior API. Server-only. |
+| `PRIOR_API_URL` | empty | Base URL of the Prior API. Server-only; `NEXT_PUBLIC_PRIOR_API_URL` is read when this is unset. |
 | `PRIOR_API_KEY` | empty | Key the console server sends upstream. Server-only: never in the bundle, HTML or any response. |
-| `NEXT_PUBLIC_PRIOR_DATA` | `live` when `PRIOR_API_URL` is set, else `sample` | Data mode, fixed at build time. |
+| `NEXT_PUBLIC_PRIOR_DATA` | `live` when either host URL is set, else `sample` | Data mode, fixed at build time. |
 | `PRIOR_API_TIMEOUT_MS` | `30000` | Upstream read timeout. Timeouts are not retried; refused connections and 502/503/504 retry twice. |
 | `PRIOR_API_POST_TIMEOUT_MS` | `15000` | Upstream write timeout (recall, replay, approve, revoke). |
 

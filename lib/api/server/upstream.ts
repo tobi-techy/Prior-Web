@@ -5,7 +5,8 @@ import type { Transport } from "../transport";
 import { cached, invalidateAll, type Entry } from "./cache";
 
 /**
- * Server-only access to the Prior API. Holds PRIOR_API_URL and PRIOR_API_KEY, which never leave the server.
+ * Server-only access to the Prior API. Reads the base URL from PRIOR_API_URL, or from NEXT_PUBLIC_PRIOR_API_URL
+ * when only the public one is set, plus PRIOR_API_KEY. The key never leaves the server.
  * Node's fetch (undici) keeps connections alive by default, so repeated calls reuse sockets.
  */
 const GET_TIMEOUT_MS = Number(process.env.PRIOR_API_TIMEOUT_MS) || 30_000;
@@ -14,7 +15,7 @@ const RETRIES = 2;
 const RETRYABLE = new Set([502, 503, 504]);
 
 export function upstreamConfig(): { url: string; key: string } | null {
-  const url = (process.env.PRIOR_API_URL ?? "").replace(/\/$/, "");
+  const url = (process.env.PRIOR_API_URL || process.env.NEXT_PUBLIC_PRIOR_API_URL || "").replace(/\/$/, "");
   const key = process.env.PRIOR_API_KEY ?? "";
   return url && key ? { url, key } : null;
 }
@@ -29,7 +30,7 @@ const isTimeout = (e: unknown) => e instanceof DOMException && (e.name === "Time
  */
 export async function upstream(path: string, init: { method?: "GET" | "POST"; body?: string; signal?: AbortSignal } = {}): Promise<Response> {
   const config = upstreamConfig();
-  if (!config) throw new PriorApiError(503, "not_configured", "PRIOR_API_URL and PRIOR_API_KEY are not set");
+  if (!config) throw new PriorApiError(503, "not_configured", "PRIOR_API_URL or NEXT_PUBLIC_PRIOR_API_URL, and PRIOR_API_KEY, are not set");
   const method = init.method ?? "GET";
   const attempts = method === "GET" ? RETRIES + 1 : 1;
   let last: unknown;
