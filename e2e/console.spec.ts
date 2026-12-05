@@ -56,7 +56,9 @@ test.afterAll(() => {
 });
 
 test("overview shows the API's metrics and replay health", async ({ page }) => {
-  const w = await open(page, "overview", (p) => p.getByText(`${s.truth.replay.passed} of ${s.truth.replay.total} replays pass`));
+  const { passed, total } = s.truth.replay;
+  // With no replays in the window the screen says so instead of "0 of 0".
+  const w = await open(page, "overview", (p) => p.getByText(total ? `${passed} of ${total} replays pass` : "No replays yet"));
   await expect(page.getByText(String(s.truth.tradesTaken), { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("cell", { name: symbols() }).first()).toBeVisible();
   await expectClean(page, w);

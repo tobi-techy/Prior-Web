@@ -25,10 +25,12 @@ const segs = (path: string) => path.split("?")[0]!.split("/").filter(Boolean);
 const ok = (body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", ...headers } });
 
 beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {}); // request log lines (covered in production.test.ts)
   vi.stubEnv("PRIOR_API_URL", API);
   vi.stubEnv("PRIOR_API_KEY", KEY);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
