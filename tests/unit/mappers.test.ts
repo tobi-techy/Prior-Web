@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mapCase, mapCaseDetail, newestFirst, parseCasePage, parseCaseSummaryPage, parseReplay } from "@/lib/api/map/cases";
+import { mapCase, mapCaseDetail, newestFirst, parseCasePage, parseCaseSummaryPage, parseReplay, parseSimilarPage } from "@/lib/api/map/cases";
 import { mapCheckBackJoined, parseCheckBackJoinedPage } from "@/lib/api/map/checkbacks";
 import { mapEval, parseEval } from "@/lib/api/map/evals";
 import { mapHealth, parseHealth } from "@/lib/api/map/health";
@@ -65,13 +65,46 @@ describe("cases", () => {
   });
 
   it("builds the case slide-over with replay and recalled rules", () => {
-    const d = mapCaseDetail(cases[0]!, parseReplay(fixture("replay")), index);
+    const d = mapCaseDetail(cases[0]!, parseReplay(fixture("replay")), index, null, null);
     expect(d.id).toBe(cases[0]!.id);
     expect(d.title).toMatch(/^Bought \$ACT on .* WAT\. [+−-]?\d/);
     expect(d.inputs.length).toBeGreaterThan(0);
     expect(d.inputs[0]!.signal).toBe("market_cap_usd");
-    expect(d.nearest).toEqual([]); // not in the API yet: empty, never sample
+    expect(d.nearest).toEqual([]); // no neighbour and no stored trace: empty, never sample
+    expect(d.trace).toEqual([]);
     expect(d.replay.command).toBe(`prior replay ${cases[0]!.id} --audit`);
+  });
+
+  it("reads the neighbours and the recall trace off the detail sub-routes", () => {
+    const similar = parseSimilarPage(fixture("case-similar"));
+    const trace = {
+      trace_id: "tr_case",
+      steps: [
+        { at: "2026-12-05T09:50:34.900000Z", step: "load_case", ms: 0.4, detail: "1 case read" },
+        { at: "2026-12-05T09:50:35.033624Z", step: "recall", ms: 3.1, detail: "0 rules, 5 neighbours" },
+      ],
+    };
+    const d = mapCaseDetail(cases[0]!, null, index, similar, trace);
+    expect(d.nearest.length).toBe(similar.items.length);
+    expect(d.similarCases).toBe(similar.items.length);
+    expect(d.nearest[0]!.caseId).toBe(similar.items[0]!.case_id);
+    expect(d.nearest[0]!.similarity).toBe(similar.items[0]!.similarity);
+    expect(d.nearest[0]!.decision).toBe("Bet yes");
+    expect(d.nearest[0]!.outcome).toBe("Resolved yes");
+    expect(d.nearest[0]!.excess).toMatch(/^[+−]?\d/);
+    expect(d.nearest[0]!.settled).toMatch(/^\d{1,2} \w{3} \d{2}:\d{2}$/);
+    expect(d.trace.length).toBe(2);
+    expect(d.trace[1]!.step).toBe("recall");
+  });
+
+  it("names a neighbour that has not settled instead of inventing an outcome", () => {
+    const d = mapCaseDetail(cases[0]!, null, index, parseSimilarPage({
+      items: [{ case_id: "case_x", symbol: "$BONK", similarity: 0.91, action: "buy", label: null, excess_return_pct: null, settled_at: null }],
+      next_cursor: null,
+    }), null);
+    expect(d.nearest[0]!.outcome).toBe("Checking back");
+    expect(d.nearest[0]!.excess).toBe("—");
+    expect(d.nearest[0]!.settled).toBe("—");
   });
 });
 

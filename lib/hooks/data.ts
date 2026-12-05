@@ -21,7 +21,7 @@ import { mapOverview } from "@/lib/api/map/overview";
 import { mapGraph, mapRule, ruleIndex } from "@/lib/api/map/rules";
 import { mapSubject } from "@/lib/api/map/subjects";
 import { mapWhoAmI } from "@/lib/api/map/whoami";
-import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type OverviewRaw, type ReplayRaw, type RulesRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched } from "@/lib/api/resources";
+import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type OverviewRaw, type ReplayRaw, type RulesRaw, type SimilarRaw, type TraceRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched } from "@/lib/api/resources";
 import { CASES, caseDetailFor } from "@/lib/data/cases";
 import { CHECKBACKS } from "@/lib/data/checkbacks";
 import { SAMPLE_EVAL } from "@/lib/data/evals";
@@ -249,6 +249,8 @@ export function useCaseDetail(id: string | null): Resource<CaseDetail> & { order
   const asOf = useAsOfIso();
   const c = useLive<ApiCase>(isLive && id ? key.case(id, asOf) : null);
   const replay = useLive<ReplayRaw>(isLive && id ? key.replay(id) : null, { dedupingInterval: 60_000 });
+  const similar = useLive<SimilarRaw>(isLive && id ? key.caseSimilar(id, asOf) : null);
+  const trace = useLive<TraceRaw>(isLive && id ? key.caseTrace(id) : null);
   const rules = useRawRules(!!id);
   const liveOrder = useCaseOrder(!!id);
   const order = useMemo(() => liveOrder ?? CASES.map((x) => x.id), [liveOrder]);
@@ -258,8 +260,14 @@ export function useCaseDetail(id: string | null): Resource<CaseDetail> & { order
       return caseDetailFor(findCase(id) ?? CASES.find((x) => x.id === "case_8f3a21")!);
     }
     if (!c.data) return undefined;
-    return mapCaseDetail(c.data.data, replay.data?.data ?? null, ruleIndex(rules.data?.data ?? []));
-  }, [id, c.data, replay.data, rules.data]);
+    return mapCaseDetail(
+      c.data.data,
+      replay.data?.data ?? null,
+      ruleIndex(rules.data?.data ?? []),
+      similar.data?.data ?? null,
+      trace.data?.data ?? null,
+    );
+  }, [id, c.data, replay.data, rules.data, similar.data, trace.data]);
   if (!isLive) return { data, isSample: true, loading: false, error: null, order };
   return { data, isSample: false, loading: c.isLoading, error: errorText(c.error), order };
 }

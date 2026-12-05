@@ -320,6 +320,24 @@ export const ReplaySchema = z.object({
   trace_id: z.string(),
 });
 
+/* GET /cases/{id}/similar: settled neighbours of one case, nearest first. */
+export const SimilarRowSchema = z.object({
+  case_id: z.string(),
+  symbol: z.string(),
+  similarity: num,
+  action: z.string(),
+  label: z.string().nullable(),
+  excess_return_pct: nnum,
+  settled_at: ts.nullable(),
+});
+export const SimilarPageSchema = pageOf(SimilarRowSchema);
+
+/* GET /cases/{id}/trace: the four phases of the recall that produced one case. */
+export const TraceSchema = z.object({
+  trace_id: z.string(),
+  steps: z.array(z.object({ at: ts, step: z.string(), ms: num, detail: z.string() })),
+});
+
 export type ApiHealth = z.infer<typeof HealthSchema>;
 export type ApiCase = z.infer<typeof CaseSchema>;
 export type ApiCheckBack = z.infer<typeof CheckBackSchema>;
@@ -337,3 +355,6 @@ export type ApiCaseSummaryPage = z.infer<typeof CaseSummaryPageSchema>;
 export type ApiCheckBackJoined = z.infer<typeof CheckBackJoinedSchema>;
 export type ApiCheckBackJoinedPage = z.infer<typeof CheckBackJoinedPageSchema>;
 export type ApiWhoAmI = z.infer<typeof WhoAmISchema>;
+export type ApiSimilarRow = z.infer<typeof SimilarRowSchema>;
+export type ApiSimilarPage = z.infer<typeof SimilarPageSchema>;
+export type ApiTrace = z.infer<typeof TraceSchema>;

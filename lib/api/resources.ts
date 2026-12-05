@@ -7,7 +7,7 @@
  */
 import { LIST_CAP, PAGE_LIMIT } from "./config";
 import { PriorApiError } from "./errors";
-import { parseCase, parseCaseSummaryPage, parseReplay } from "./map/cases";
+import { parseCase, parseCaseSummaryPage, parseReplay, parseSimilarPage, parseTrace } from "./map/cases";
 import { parseCheckBackJoinedPage } from "./map/checkbacks";
 import { parseEval } from "./map/evals";
 import { parseHealth } from "./map/health";
@@ -28,7 +28,9 @@ import type {
   ApiRecall,
   ApiReplay,
   ApiRule,
+  ApiSimilarPage,
   ApiSubject,
+  ApiTrace,
   ApiUsageRow,
   ApiWhoAmI,
 } from "./schemas";
@@ -66,6 +68,9 @@ export const key = {
   caseOrder: (asOfIso: string) => `caseOrder|${asOfIso}`,
   case: (id: string, asOfIso: string) => `case|${id}|${asOfIso}`,
   replay: (id: string) => `replay|${id}`,
+  /** Settled neighbours of one case, and the stored recall trace of the decision that made it. */
+  caseSimilar: (id: string, asOfIso: string) => `caseSimilar|${id}|${asOfIso}`,
+  caseTrace: (id: string) => `caseTrace|${id}`,
   checkbacks: (status: CheckBackStatus, asOfIso: string) => `checkbacks|${status}|${asOfIso}`,
   rules: (asOfIso: string) => `rules|${asOfIso}`,
   subjects: (asOfIso: string) => `subjects|${asOfIso}`,
@@ -117,6 +122,15 @@ export async function fetchKey(k: string, get: Transport): Promise<Fetched<unkno
         return parseCase(await get(`/v1/cases/${enc(a)}${qs(asOfParam(b))}`));
       case "replay":
         return parseReplay(await get(`/v1/cases/${enc(a)}/replay`, { method: "POST", body: {} }));
+      case "caseSimilar":
+        return parseSimilarPage(await get(`/v1/cases/${enc(a)}/similar${qs(asOfParam(b))}`));
+      case "caseTrace":
+        try {
+          return parseTrace(await get(`/v1/cases/${enc(a)}/trace`));
+        } catch (e) {
+          if (e instanceof PriorApiError && e.status === 404) return null;
+          throw e;
+        }
       case "checkbacks":
         return parseCheckBackJoinedPage(await get(`/v1/checkbacks${qs("view=joined", a ? `status=${enc(a)}` : "", asOfParam(b), `limit=${PAGE_LIMIT}`)}`));
       case "rules":
@@ -153,6 +167,8 @@ export type RulesRaw = ApiRule[];
 export type SubjectsRaw = ApiSubject[];
 export type EvalRaw = ApiEval | null;
 export type ReplayRaw = ApiReplay;
+export type SimilarRaw = ApiSimilarPage;
+export type TraceRaw = ApiTrace | null;
 
 /** POST /v1/recall through the proxy (Playground). Never cached. */
 export async function recall(get: Transport, body: { snapshot: { seen_at: string; facts: Record<string, unknown> }; as_of?: string; subject_id?: string }): Promise<ApiRecall> {

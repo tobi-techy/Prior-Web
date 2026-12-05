@@ -44,6 +44,17 @@ describe("proxy", () => {
     expect(new Headers(calls[0]!.init.headers).get("authorization")).toBe(`Bearer ${KEY}`);
   });
 
+  it("forwards the case detail sub-routes and still refuses unlisted paths", async () => {
+    mockUpstream(() => ok({ items: [], next_cursor: null, trace_id: "tr_1" }));
+    const { proxy } = await load();
+    for (const path of ["/v1/cases/case_1/similar", "/v1/cases/case_1/trace", "/v1/cases/case_1/lineage"]) {
+      expect((await proxy(req(path), segs(path))).status).toBe(200);
+    }
+    const refused = await proxy(req("/v1/cases/case_1/forget"), segs("/v1/cases/case_1/forget"));
+    expect(refused.status).toBe(404);
+    expect(calls).toHaveLength(3);
+  });
+
   it("never forwards browser credentials and never echoes the key or upstream headers", async () => {
     mockUpstream(() => ok({ ok: true }, { "x-debug-auth": `Bearer ${KEY}`, "set-cookie": "s=1" }));
     const { proxy } = await load();

@@ -51,6 +51,9 @@ export const excessReturnOf = (o: NonNullable<ReturnType<typeof settledOutcome>>
 export const benchmarkReturnOf = (o: NonNullable<ReturnType<typeof settledOutcome>>): number | null =>
   "attribution" in o ? (o.attribution?.benchmark_return_pct ?? null) : (o.benchmark_return_pct ?? null);
 
+/** The outcome a settled label names, for rows that carry only the label (similar neighbours). */
+export const outcomeFromLabel = (label: string | null): Outcome => (label ? (OUTCOMES[label] ?? "Flat") : "Checking back");
+
 export const outcomeOf = (c: { outcome: CaseOutcome }): Outcome => {
   const o = settledOutcome(c);
   return o ? (OUTCOMES[o.label] ?? "Flat") : "Checking back";

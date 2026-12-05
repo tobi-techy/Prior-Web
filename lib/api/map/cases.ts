@@ -1,6 +1,6 @@
-import { CasePageSchema, CaseSchema, CaseSummaryPageSchema, ReplaySchema, type ApiCase, type ApiCaseSummary, type ApiReplay } from "../schemas";
+import { CasePageSchema, CaseSchema, CaseSummaryPageSchema, ReplaySchema, SimilarPageSchema, TraceSchema, type ApiCase, type ApiCaseSummary, type ApiReplay, type ApiSimilarPage, type ApiTrace } from "../schemas";
 import type { RuleIndex } from "./rules";
-import { benchmarkReturnOf, coinKey, compare, conditionParts, decisionOf, excessReturnOf, factLabel, factValue, money, outcomeOf, pnlUsdOf, settledOutcome, signedPct, type CaseOutcome } from "./common";
+import { benchmarkReturnOf, coinKey, compare, conditionParts, decisionOf, excessReturnOf, factLabel, factValue, money, outcomeFromLabel, outcomeOf, pnlUsdOf, settledOutcome, signedPct, type CaseOutcome } from "./common";
 import { watDayTime, watLong } from "@/lib/time";
 import type { Case, CaseDetail, DecisionInput } from "@/lib/types";
 
@@ -38,6 +38,8 @@ export const parseCasePage = (json: unknown) => CasePageSchema.parse(json);
 export const parseCaseSummaryPage = (json: unknown) => CaseSummaryPageSchema.parse(json);
 export const parseCase = (json: unknown) => CaseSchema.parse(json);
 export const parseReplay = (json: unknown) => ReplaySchema.parse(json);
+export const parseSimilarPage = (json: unknown) => SimilarPageSchema.parse(json);
+export const parseTrace = (json: unknown) => TraceSchema.parse(json);
 
 /** Sorts rows in the browser. Live lists are ordered by the API (sort= on /v1/cases); this is for bundled sample data. */
 export const newestFirst = <T extends { decided_at: string }>(rows: T[]) => [...rows].sort((a, b) => (a.decided_at < b.decided_at ? 1 : a.decided_at > b.decided_at ? -1 : 0));
@@ -52,7 +54,24 @@ const FACT_ORDER = ["market_cap_usd", "volume_usd", "price_usd", "return_1h_pct"
  * Fields the API does not provide yet (similar cases, the original recall trace) come back empty;
  * the panel says so instead of showing sample values.
  */
-export function mapCaseDetail(c: ApiCase, replay: ApiReplay | null, rules: RuleIndex): CaseDetail {
+export function mapCaseDetail(
+  c: ApiCase,
+  replay: ApiReplay | null,
+  rules: RuleIndex,
+  similar: ApiSimilarPage | null,
+  trace: ApiTrace | null,
+): CaseDetail {
+  const nearest = (similar?.items ?? []).map((n) => ({
+    caseId: n.case_id,
+    coin: coinKey(n.symbol),
+    token: n.symbol.replace(/^\$/, ""),
+    similarity: n.similarity,
+    decision: decisionOf(n.action),
+    outcome: outcomeFromLabel(n.label),
+    excess: n.excess_return_pct == null ? "—" : signedPct(n.excess_return_pct, 1),
+    settled: n.settled_at ? watDayTime(n.settled_at) : "—",
+  }));
+
   const row = mapCase(c);
   const o = settledOutcome(c);
   const recalledRules = (c.recalled?.retrieved ?? []).filter((r) => r.type === "rule");
@@ -104,14 +123,14 @@ export function mapCaseDetail(c: ApiCase, replay: ApiReplay | null, rules: RuleI
       detail: c.reasoning ?? "The agent recorded no reasoning for this decision.",
     },
     inputs,
-    nearest: [],
+    nearest,
     audit: {
       passed: replay?.passed ?? false,
       line: replay
         ? `Read ${replay.objects_touched} object${replay.objects_touched === 1 ? "" : "s"} known by the cutoff. ${hidden.length ? `Hidden as future: ${hidden.map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ")}.` : "Nothing later existed."}`
         : "Replay has not run for this case.",
     },
-    trace: [],
+    trace: trace?.steps ?? [],
     snapshot: [
       { label: "Seen at", value: watLong(c.snapshot.seen_at) },
       { label: "Instrument", value: `${c.instrument.symbol} · ${c.instrument.venue ?? c.instrument.chain}` },
@@ -120,7 +139,7 @@ export function mapCaseDetail(c: ApiCase, replay: ApiReplay | null, rules: RuleI
       ...(c.execution ? [{ label: "Execution", value: c.execution.status.replace(/_/g, " ") }] : []),
     ],
     recalled: recalledRules.map((r) => ({ id: rules.byVersion.get(r.id)?.handle ?? r.id, text: rules.byVersion.get(r.id)?.text ?? "Rule version no longer listed", result: r.matched ? "Matched" : "Did not fire" })),
-    similarCases: 0,
+    similarCases: nearest.length,
     outcome: o
       ? [
           { label: "Outcome", value: row.outcome },
