@@ -2,6 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "prior-console",
   "main": ".open-next/worker.js",
+  // next-themes stringifies its theme script; esbuild keep-names would inject an undefined __name into it
+  // https://opennext.js.org/cloudflare/howtos/keep_names
+  "keep_names": false,
   "compatibility_date": "2026-12-01",
   "compatibility_flags": [
     // Node.js APIs and process.env populated from vars and secrets
