@@ -10,27 +10,46 @@ cp .env.example .env.local   # set PRIOR_API_URL and PRIOR_API_KEY for live data
 pnpm dev                     # http://localhost:3000
 ```
 
-| Script | What it does |
-| --- | --- |
-| `pnpm dev` | Dev server |
-| `pnpm build` | Production build |
-| `pnpm lint` | ESLint (next/core-web-vitals + TypeScript) |
-| `pnpm typecheck` | `tsc --noEmit` |
-| `pnpm test` | Vitest: mappers on real API fixtures, proxy security and caching |
-| `pnpm test:e2e` | Playwright against a seeded Prior API (see below) |
-| `pnpm format` | Prettier |
+| Script             | What it does                                                               |
+| ------------------ | -------------------------------------------------------------------------- |
+| `pnpm dev`         | Dev server                                                                 |
+| `pnpm build`       | Production build                                                           |
+| `pnpm lint`        | ESLint (next/core-web-vitals + TypeScript)                                 |
+| `pnpm typecheck`   | `tsc --noEmit`                                                             |
+| `pnpm test`        | Vitest: mappers on real API fixtures, proxy security and caching           |
+| `pnpm test:e2e`    | Playwright against a seeded Prior API (see below)                          |
+| `pnpm format`      | Prettier                                                                   |
+| `pnpm db:generate` | New SQL in `db/migrations` from `db/schema.ts` after an auth schema change |
+| `pnpm db:migrate`  | Apply the migrations to `DATABASE_URL`                                     |
 
 ## Environment
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `PRIOR_API_URL` | empty | Base URL of the Prior API. Server-only. |
-| `PRIOR_API_KEY` | empty | Key the console server sends upstream. Server-only: never in the bundle, HTML or any response. |
-| `NEXT_PUBLIC_PRIOR_DATA` | `live` when `PRIOR_API_URL` is set, else `sample` | Data mode, fixed at build time. |
-| `PRIOR_API_TIMEOUT_MS` | `30000` | Upstream read timeout. Timeouts are not retried; refused connections and 502/503/504 retry twice. |
-| `PRIOR_API_POST_TIMEOUT_MS` | `15000` | Upstream write timeout (recall, replay, approve, revoke). |
+| Variable                                    | Default                                           | Meaning                                                                                                           |
+| ------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `PRIOR_API_URL`                             | empty                                             | Base URL of the Prior API. Server-only.                                                                           |
+| `PRIOR_API_KEY`                             | empty                                             | Key the console server sends upstream. Server-only: never in the bundle, HTML or any response.                    |
+| `NEXT_PUBLIC_PRIOR_DATA`                    | `live` when `PRIOR_API_URL` is set, else `sample` | Data mode, fixed at build time.                                                                                   |
+| `PRIOR_API_TIMEOUT_MS`                      | `30000`                                           | Upstream read timeout. Timeouts are not retried; refused connections and 502/503/504 retry twice.                 |
+| `PRIOR_API_POST_TIMEOUT_MS`                 | `15000`                                           | Upstream write timeout (recall, replay, approve, revoke).                                                         |
+| `AUTH_MODE`                                 | `single`                                          | `single` is the pre-auth console (one key, no database). `multi` turns on accounts.                               |
+| `BETTER_AUTH_URL`                           | empty                                             | Public origin of the console. Magic links and OAuth callbacks are built from it. Required when `AUTH_MODE=multi`. |
+| `BETTER_AUTH_SECRET`                        | empty                                             | Signs session cookies and magic-link tokens. 32+ random bytes. Required when `AUTH_MODE=multi`.                   |
+| `BETTER_AUTH_TRUSTED_ORIGINS`               | empty                                             | Extra origins allowed to call `/api/auth`, comma separated.                                                       |
+| `DATABASE_URL`                              | empty                                             | Postgres for users, sessions and the user-to-Prior-account link. Required when `AUTH_MODE=multi`.                 |
+| `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | empty                                             | GitHub OAuth app. Without both, the GitHub button is hidden and magic link is the only way in.                    |
+| `RESEND_API_KEY` / `EMAIL_FROM`             | empty / `Prior <sign-in@prior.dev>`               | Magic-link mail through Resend.                                                                                   |
+| `EMAIL_TRANSPORT` / `EMAIL_FILE`            | empty / `.emails.jsonl`                           | `EMAIL_TRANSPORT=file` writes each message to `EMAIL_FILE` for local dev and e2e. Never logs a link.              |
 
 In sample mode screens show a dashed **Sample data** chip. In live mode there is no fallback to sample data: no answer means a loading, empty or error state. Screens the API does not serve yet (Adapters, Ask Prior, the Evals model runner, Setup, Settings, auth) carry a **Preview** chip.
+
+## Accounts and sign-in
+
+`AUTH_MODE=single` is the console this repository shipped with: no accounts, every route reads the Prior API with `PRIOR_API_KEY`. `AUTH_MODE=multi` adds accounts with [Better Auth](https://better-auth.com) on Postgres:
+
+- `/sign-in` and `/sign-up` send a magic link (10 minutes, single use) through Resend, or through `EMAIL_TRANSPORT=file` locally, and offer GitHub when an OAuth app is configured. There are no passwords.
+- `middleware.ts` gates `/console`, `/onboarding` and `/api/prior`: without a session cookie console pages redirect to `/sign-in?next=...` and the proxy answers `401`. The cookie is only checked there; `requireConsoleAccess()` in the console layout validates it against the database.
+- The schema is `db/schema.ts`, migrated by `pnpm exec drizzle-kit generate` into `db/migrations`. `pnpm test` applies those migrations to an in-process Postgres (PGlite) and runs a full magic-link sign-in, so a schema change that Better Auth cannot write to fails in CI without a database service.
+- Limits are 5 links per address per hour and 20 per client IP per hour. Both counters are in memory, so a second instance keeps its own.
 
 ## How live data flows
 
