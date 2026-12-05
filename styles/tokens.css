@@ -1,0 +1,97 @@
+/* Prior design tokens. Mirrored in lib/tokens.ts.
+   Colour has one meaning each: pink = needs review, blue = checking back,
+   green = win or live, red = loss, amber = paused or late. Everything else is greyscale.
+   The page paints dark first; next-themes sets data-theme="light" when the OS or the user asks for it. */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #f4f4f5;
+  --tx: #c9c9d1;
+  --sub: #8b8b97;
+  --ln: #232327;
+  --soft: #18181b;
+  --bg: #0b0b0c;
+  --side: #0f0f11;
+  --surface: #111113;
+  --raise: #18181b;
+  --code: #0f0f11;
+  --strong: #3f3f46;
+  --quiet: #3f3f46;
+  --on-ink: #0b0b0c;
+  --ink-hover: #d4d4d8;
+  --dim: rgba(0, 0, 0, 0.5);
+
+  --g: #4ade80;
+  --gbg: rgba(74, 222, 128, 0.12);
+  --g-ink: #4ade80;
+  --r: #f87171;
+  --rbg: rgba(248, 113, 113, 0.12);
+  --p: #f472b6;
+  --pbg: rgba(244, 114, 182, 0.12);
+  --b: #60a5fa;
+  --bbg: rgba(96, 165, 250, 0.12);
+  --a: #fbbf24;
+  --abg: rgba(251, 191, 36, 0.12);
+
+  /* bars on Overview keep the brand blue in both themes */
+  --bar: #0a84ff;
+  --bar-today: rgba(10, 132, 255, 0.35);
+
+  /* data palette: non-status series only */
+  --d1: #a78bfa;
+  --d2: #fb923c;
+  --d3: #2dd4bf;
+  --d4: #7dd3fc;
+  --d5: #facc15;
+
+  /* scope chips on API keys */
+  --chip-record-bg: rgba(45, 212, 191, 0.12);
+  --chip-record: #5eead4;
+  --chip-recall-bg: rgba(167, 139, 250, 0.12);
+  --chip-recall: #c4b5fd;
+  --chip-read-bg: rgba(125, 211, 252, 0.12);
+  --chip-read: #7dd3fc;
+
+  --dur: 150ms;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-theme="light"],
+.light-scope {
+  color-scheme: light;
+  --ink: #111113;
+  --tx: #434356;
+  --sub: #696c79;
+  --ln: #ededf0;
+  --soft: #f3f4f6;
+  --bg: #ffffff;
+  --side: #fafafa;
+  --surface: #ffffff;
+  --raise: #fafafa;
+  --code: #f6f7f9;
+  --strong: #c9cbd3;
+  --quiet: #d6d8de;
+  --on-ink: #ffffff;
+  --ink-hover: #2a2a31;
+  --dim: rgba(17, 17, 19, 0.12);
+
+  --g: #15803d;
+  --gbg: #e7f6ec;
+  --g-ink: #166534;
+  --r: #dc2626;
+  --rbg: #fef2f2;
+  --p: #e60076;
+  --pbg: #fdf2f8;
+  --b: #0a84ff;
+  --bbg: #eaf3ff;
+  --a: #b45309;
+  --abg: #fef3c7;
+
+  --chip-record-bg: #f0fdfa;
+  --chip-record: #0f766e;
+  --chip-recall-bg: #f5f3ff;
+  --chip-recall: #6d28d9;
+  --chip-read-bg: #f0f9ff;
+  --chip-read: #0369a1;
+}

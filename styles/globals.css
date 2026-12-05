@@ -1,0 +1,96 @@
+@import "tailwindcss";
+@import "./tokens.css";
+@import "./console.css";
+@import "./marketing.css";
+@import "./auth.css";
+
+/* Tailwind reads the design tokens from CSS variables, so every utility follows the theme. */
+@theme inline {
+  --font-sans: var(--font-inter), "Inter", system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, monospace;
+
+  --color-ink: var(--ink);
+  --color-tx: var(--tx);
+  --color-sub: var(--sub);
+  --color-ln: var(--ln);
+  --color-soft: var(--soft);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raise: var(--raise);
+  --color-strong: var(--strong);
+  --color-on-ink: var(--on-ink);
+
+  --color-review: var(--p);
+  --color-review-bg: var(--pbg);
+  --color-check: var(--b);
+  --color-check-bg: var(--bbg);
+  --color-win: var(--g);
+  --color-win-bg: var(--gbg);
+  --color-loss: var(--r);
+  --color-loss-bg: var(--rbg);
+  --color-warn: var(--a);
+  --color-warn-bg: var(--abg);
+
+  --color-d1: var(--d1);
+  --color-d2: var(--d2);
+  --color-d3: var(--d3);
+  --color-d4: var(--d4);
+  --color-d5: var(--d5);
+
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --radius-sharp: 2px;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--ln);
+  }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--tx);
+    font: 400 13px/20px var(--font-sans);
+    letter-spacing: -0.15px;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+  }
+  button {
+    cursor: pointer;
+    background: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--b);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Circular theme reveal: the new snapshot is clipped from the toggle outward (see lib/theme-reveal.ts). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}
