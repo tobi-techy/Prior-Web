@@ -1,6 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useSWRConfig } from "swr";
+import { priorClient } from "@/lib/api/client";
+import { isLive } from "@/lib/api/config";
+import { PriorApiError } from "@/lib/api/errors";
 import { Badge } from "@/components/ui/badge";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Coin } from "@/components/ui/coin";
@@ -80,28 +84,29 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
   const [tab, setTab] = useState<Tab>("overview");
   const [api, setApi] = useState<"0" | "1" | "2">("0");
   const [toast, setToast] = useState("");
+  const { mutate } = useSWRConfig();
   if (!rule) return <SlideOver open={false} onClose={onClose} title="">{null}</SlideOver>;
   const [stLabel, stTone] = STATUS[rule.status];
   const t: Tab = !dev && (tab === "json" || tab === "api") ? "overview" : tab;
-  const ev = evidenceWords(rule.fdr);
+  const ev = rule.fdr != null ? evidenceWords(rule.fdr) : null;
   const armed = rule.status !== "proposed";
   const net = (rule.savedUsd ?? 0) - rule.missedUsd;
   const latest = rule.versions[0];
   const isR14 = rule.id === "R-14";
-  const fired = rule.fires7d.reduce((a, b) => a + b, 0);
+  const fired = rule.fires7d ? rule.fires7d.reduce((a, b) => a + b, 0) : rule.firesTotal;
   const rec = [
-    { l: rule.status === "proposed" ? "Seen in shadow" : "Fired", v: String(isR14 ? 63 : rule.status === "proposed" ? fired : rule.firesTotal), c: rule.status === "proposed" ? "would have fired, this week" : "this week" },
+    { l: rule.status === "proposed" ? "Seen in shadow" : "Fired", v: String(isR14 ? 63 : rule.status === "proposed" ? fired : rule.firesTotal), c: isLive ? "on recorded cases" : rule.status === "proposed" ? "would have fired, this week" : "this week" },
     { l: "Saved", v: armed && rule.savedUsd ? usd(rule.savedUsd, false) : "—", c: armed ? (rule.dumpsAvoided ? `${rule.dumpsAvoided} dumps avoided` : rule.kind === "playbook" ? "ahead of SOL" : "settled fires") : "not armed yet", tone: armed && rule.savedUsd ? ("win" as const) : undefined },
     { l: "Missed", v: armed ? usd(rule.missedUsd, false) : "—", c: armed ? `${rule.runnersMissed} runner${rule.runnersMissed === 1 ? "" : "s"} missed` : "not armed yet" },
-    { l: "Net effect", v: armed ? usd(net) : "—", c: armed ? `hit rate ${rule.hitRate}%` : "arms on approval", tone: armed && net > 0 ? ("win" as const) : undefined },
+    { l: "Net effect", v: armed ? usd(net) : "—", c: armed ? `hit rate ${isLive ? Math.round(rule.hitRate * 100) : rule.hitRate}%` : "arms on approval", tone: armed && net > 0 ? ("win" as const) : undefined },
   ];
   const approveId = rule.status === "proposed" ? rule.id : "R-21";
   const apiCode = [
     `from prior import Prior\np = Prior()\n\nrule = p.rules.get("${rule.id}")\np.rules.approve("${approveId}")`,
-    `curl https://api.prior.dev/v1/rules/${rule.id} \\\n  -H "Authorization: Bearer $PRIOR_KEY"\n\ncurl -X POST https://api.prior.dev/v1/rules/${approveId}/approve \\\n  -H "Authorization: Bearer $PRIOR_KEY"`,
+    `curl https://prior-api.fly.dev/v1/rules/${rule.id} \\\n  -H "Authorization: Bearer $PRIOR_KEY"\n\ncurl -X POST https://prior-api.fly.dev/v1/rules/${approveId}/approve \\\n  -H "Authorization: Bearer $PRIOR_KEY"`,
     `prior_rules({"id": "${rule.id}"})\nprior_approve_rule({"id": "${approveId}"})`,
   ];
-  const json = {
+  const json = rule.json ?? {
     id: rule.id,
     scope: rule.scope.toLowerCase(),
     status: rule.status,
@@ -113,6 +118,17 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
     record: isR14 ? { fired: 63, saved_usd: 412, dumps_avoided: 21, missed_usd: 35, runners_missed: 3, hit_rate: 0.87 } : { fired, saved_usd: rule.savedUsd, n: rule.n },
   };
   const act = (msg: string) => setToast(msg);
+  /** Live rule actions: POST /v1/rules/{id}/approve or /pause (admin scope), then refresh every rules list. */
+  const run = async (verb: "approve" | "pause") => {
+    setToast(verb === "approve" ? "Approving…" : "Pausing…");
+    try {
+      await priorClient(`/v1/rules/${encodeURIComponent(rule.id)}/${verb}`, { method: "POST", body: {} });
+      await mutate((k) => typeof k === "string" && (k.startsWith("rules|") || k.startsWith("overview|")));
+      setToast(verb === "approve" ? `${rule.id} approved. A new current version is in the record.` : `${rule.id} paused. It stops firing until a new version is approved.`);
+    } catch (e) {
+      setToast(e instanceof PriorApiError ? e.plain : "That did not go through.");
+    }
+  };
   const close = () => (setTab("overview"), setToast(""), onClose());
 
   return (
@@ -162,7 +178,17 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
               </>
             ) : null}
           </p>
-          {rule.status === "active" ? (
+          {isLive ? (
+            rule.status === "active" ? (
+              <button type="button" className="btn" onClick={() => void run("pause")}>
+                Pause {rule.id}
+              </button>
+            ) : rule.status === "proposed" ? (
+              <button type="button" className="btn btn-ink" onClick={() => void run("approve")}>
+                Approve {rule.id}
+              </button>
+            ) : null
+          ) : rule.status === "active" ? (
             <>
               <button type="button" className="btn" onClick={() => act(`${rule.id} paused. It stops firing until you resume it.`)}>
                 Pause rule
@@ -200,9 +226,13 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
             ))}
           </div>
           <Section label="How sure Prior is">
-            <p className="text-ink">
-              <b className="font-medium">{ev.label}.</b> <Term k="fdr">FDR</Term> <span className="font-mono">{Math.round(rule.fdr * 100)}%</span>: about a 1 in {Math.max(2, Math.round(1 / rule.fdr))} chance this rule only looks good by luck.
-            </p>
+            {ev && rule.fdr != null ? (
+              <p className="text-ink">
+                <b className="font-medium">{ev.label}.</b> <Term k="fdr">FDR</Term> <span className="font-mono">{Math.round(rule.fdr * 100)}%</span>: about a 1 in {Math.max(2, Math.round(1 / rule.fdr))} chance this rule only looks good by luck.
+              </p>
+            ) : (
+              <p className="text-ink">The API does not report this rule&apos;s false discovery rate or confidence interval yet.</p>
+            )}
             <p className="mt-1 text-sub">
               Based on <span className="font-mono text-tx">{rule.n}</span> settled cases.{" "}
               {rule.holdout ? (
@@ -216,7 +246,9 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
             </p>
             {dev ? (
               <p className="mt-1 font-mono text-xs text-sub">
-                n={rule.n} · 95% CI {rule.ci[0].toFixed(2).replace("-", "−")}–{rule.ci[1].toFixed(2)} · fdr={rule.fdr.toFixed(2)}
+                n={rule.n}
+                {rule.ci ? ` · 95% CI ${rule.ci[0].toFixed(2).replace("-", "−")}–${rule.ci[1].toFixed(2)}` : ""}
+                {rule.fdr != null ? ` · fdr=${rule.fdr.toFixed(2)}` : ""}
                 {rule.holdout ? ` · holdout n=${rule.holdout.n} excess=${rule.holdout.excess.toFixed(1)}%` : ""}
               </p>
             ) : null}
@@ -239,7 +271,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
           <Section label={<Term k="scope">Scope</Term>}>
             <p className="text-ink">
               <b className="font-medium">{rule.scope}.</b>{" "}
-              {rule.scope === "Personal" ? "Learns from Launch scout's own trades only. Other agents never see it." : "Learns from every agent that opted in to the network, 14 today. Your trades count as one voice."}
+              {rule.scope === "Personal" ? "Applies to one subject only. Other subjects never see it." : rule.scope === "Agent" ? "Applies to every decision this agent records." : "Learns from every agent that opted in to the network. Your trades count as one voice."}
             </p>
           </Section>
           <Section label={<Term k="kill switch">Kill switch</Term>}>
@@ -247,10 +279,10 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
               <>
                 <p className="flex flex-wrap items-center gap-2 text-tx">
                   <span className="size-[7px] rounded-full bg-win" />
-                  <b className="font-medium text-ink">Armed</b> · 30-day result vs SOL {rule.excess30d >= 0 ? "+" : "−"}
-                  {Math.abs(rule.excess30d)}%. Pauses itself if that drops below 0% after 10 fires.
+                  <b className="font-medium text-ink">Armed</b> ·{" "}
+                  {rule.excess30d != null ? `30-day result vs SOL ${rule.excess30d >= 0 ? "+" : "−"}${Math.abs(rule.excess30d)}%. Pauses itself if that drops below 0% after 10 fires.` : "30-day result vs SOL is not reported by the API yet."}
                 </p>
-                <EdgeTrack value={rule.excess30d} />
+                {rule.excess30d != null ? <EdgeTrack value={rule.excess30d} /> : null}
               </>
             ) : rule.status === "paused" ? (
               <>
@@ -258,7 +290,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
                   <span className="size-[7px] rounded-full bg-warn" />
                   <b className="font-medium text-ink">Tripped</b> · {rule.pausedNote}
                 </p>
-                <EdgeTrack value={rule.excess30d} />
+                {rule.excess30d != null ? <EdgeTrack value={rule.excess30d} /> : null}
               </>
             ) : (
               <p className="flex flex-wrap items-center gap-2 text-tx">
@@ -294,8 +326,22 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
               View all {rule.n}
             </button>
           </>
+        ) : rule.evidenceIds?.length ? (
+          <>
+            <p className="lab mb-1.5">Evidence · {rule.evidenceIds.length} settled cases</p>
+            <ul className="font-mono text-xs">
+              {rule.evidenceIds.slice(0, 100).map((id) => (
+                <li key={id} className="border-b border-ln">
+                  <button type="button" className="min-h-9 w-full text-left text-tx hover:text-ink" onClick={() => onOpenCase(id)}>
+                    {id}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {rule.evidenceIds.length > 100 ? <p className="mt-2 text-xs text-sub">Showing 100 of {rule.evidenceIds.length}.</p> : null}
+          </>
         ) : (
-          <EmptyState title={`n=${rule.n} · 95% CI ${rule.ci[0].toFixed(2)}–${rule.ci[1].toFixed(2)}`}>The settled cases behind {rule.id} are in Cases.</EmptyState>
+          <EmptyState title={`n=${rule.n}${rule.ci ? ` · 95% CI ${rule.ci[0].toFixed(2)}–${rule.ci[1].toFixed(2)}` : ""}`}>The settled cases behind {rule.id} are in Cases.</EmptyState>
         )
       ) : null}
       {t === "versions" ? (

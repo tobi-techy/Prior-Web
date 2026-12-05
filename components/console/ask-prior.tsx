@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
+import { PreviewChip } from "@/components/ui/chip";
+import { isLive } from "@/lib/api/config";
 import { AS_OF_PRESETS } from "@/lib/data/agents";
 import { useConsole } from "@/lib/state/console-context";
 import { Timeline } from "./timeline";
@@ -145,7 +147,7 @@ export function AskPrior() {
       <div className="flex h-12 flex-none items-center gap-2 border-b border-ln pr-3 pl-4">
         <Icon name="sparkle" className="text-d1" />
         <span className="min-w-0 truncate font-medium text-ink">
-          Ask Prior <span className="font-normal text-sub">· Launch scout</span>
+          Ask Prior {isLive ? <PreviewChip note="Ask Prior has no backend yet. Answers here are illustrative." /> : <span className="font-normal text-sub">· Launch scout</span>}
         </span>
         <span className="pill ml-auto">As of {asOfLabel}</span>
         <button type="button" className="more" aria-label="Close Ask Prior" title="Close · ⌘J" onClick={() => setAskOpen(false)}>

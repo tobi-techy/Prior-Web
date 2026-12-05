@@ -48,12 +48,12 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
   const [kind, handle] = cb.decidedBy.handle.split(":") as [string, string];
   const ruleId = kind === "rule" || kind === "playbook" ? handle : null;
   const settled = cb.status === "Settled";
-  const end = cb.price.settle ?? cb.price.now;
+  const end = cb.price.settle ?? cb.price.now ?? cb.price.decision;
   const verb = cb.decision === "Skip" ? "skip" : cb.decision === "Sized down" ? "buy less" : "buy";
-  const decidedWho = kind === "rule" ? `rule ${handle}` : kind === "playbook" ? `playbook ${handle}` : kind === "screen" ? `the ${handle.replace(/_/g, " ")} screen` : "a similar past trade";
+  const decidedWho = kind === "rule" ? `rule ${handle}` : kind === "playbook" ? `playbook ${handle}` : kind === "screen" ? `the ${handle.replace(/_/g, " ")} screen` : kind === "agent" ? "the agent itself" : "a similar past trade";
   const leaning = cb.excessPct < 0 ? (cb.decision === "Skip" ? "saved" : "bad_take") : cb.decision === "Skip" ? "missed" : "correct_take";
-  const curl = `curl https://api.prior.dev/v1/check-backs/${cb.id} \\\n  -H "Authorization: Bearer $PRIOR_KEY"`;
-  const checkCurl = `curl -X POST https://api.prior.dev/v1/check \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(cb.dev.request)}'`;
+  const curl = `curl https://prior-api.fly.dev/v1/cases/${cb.caseId} \\\n  -H "Authorization: Bearer $PRIOR_KEY"`;
+  const checkCurl = `curl -X POST https://prior-api.fly.dev/v1/recall \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(cb.dev.request)}'`;
   const close = () => (setTab("overview"), onClose());
 
   const steps: { label: string; at: string | null; note?: string }[] = [
@@ -140,7 +140,7 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
                 ["Token", <span key="t" className="inline-flex items-center gap-1.5"><Coin coin={cb.coin} size={16} />${cb.token}</span>],
                 ["Venue", cb.venue],
                 ["Side", cb.side === "buy" ? "Buy" : "Sell"],
-                ["Size", <span key="s"><span className="font-mono">${cb.sizeUsd}</span>{cb.decision === "Skip" ? <span className="text-sub"> would-be</span> : null}</span>],
+                ["Size", <span key="s"><span className="font-mono">{cb.sizeUsd != null ? `$${cb.sizeUsd}` : "—"}</span>{cb.decision === "Skip" ? <span className="text-sub"> would-be</span> : null}</span>],
               ].map(([l, v], i) => (
                 <div key={String(l)} className={`px-3 py-2.5 ${i ? "border-l border-ln max-[640px]:[&:nth-child(3)]:border-l-0" : ""}`}>
                   <dt className="text-xs text-sub">{l}</dt>
@@ -190,7 +190,7 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
                   <tr>
                     <td className="font-sans text-[13px] text-ink">${cb.token}</td>
                     <td className="text-right">{price(cb.price.decision)}</td>
-                    <td className="text-right">{price(cb.price.now)}</td>
+                    <td className="text-right">{cb.price.now != null ? price(cb.price.now) : <span className="text-sub">no read yet</span>}</td>
                     <td className="text-right">{cb.price.settle ? price(cb.price.settle) : <span className="text-sub">pending</span>}</td>
                     <td className="text-right text-ink">{pctS(cb.tokenMovePct)}</td>
                   </tr>
@@ -287,7 +287,7 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
       {t === "check" ? (
         <div className="flex flex-col gap-3">
           <p className="text-sub">The call your agent made before trading, and what Prior answered.</p>
-          <CodeBlock label="Request · POST /v1/check" code={JSON.stringify(cb.dev.request, null, 2)} />
+          <CodeBlock label="Request · POST /v1/recall" code={JSON.stringify(cb.dev.request, null, 2)} />
           <CodeBlock label="Response · 200" code={JSON.stringify(cb.dev.response, null, 2)} />
         </div>
       ) : null}

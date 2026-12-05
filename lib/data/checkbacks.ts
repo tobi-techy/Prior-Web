@@ -9,7 +9,7 @@ const label: Record<CheckBackOutcome, string> = { saved: "dump_avoided", missed:
 
 function cb(b: Base): CheckBack {
   const { cutoff, evidence, ...rest } = b;
-  const end = b.price.settle ?? b.price.now;
+  const end = b.price.settle ?? b.price.now ?? b.price.decision;
   const tokenMovePct = pct(b.price.decision, end);
   const solMovePct = pct(b.sol.decision, b.sol.end);
   const excessPct = Math.round((tokenMovePct - solMovePct) * 10) / 10;

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { Gate } from "@/components/data/screen-state";
+import { isLive } from "@/lib/api/config";
 import { OpBadge } from "@/components/ui/badge";
 import { Chip } from "@/components/ui/chip";
 import { Icon } from "@/components/ui/icon";
@@ -12,24 +14,33 @@ import type { Subject } from "@/lib/types";
 import { Page, PageHeader } from "./page-header";
 
 const TONE = { Learning: "g", "Needs review": "p", "Checking back": "b", "Cold start": "" } as const;
-const pctSigned = (v: number) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}%`;
+const pctSigned = (v: number | null) => (v == null ? "—" : `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(1)}%`);
 
 /** Subjects: each wallet or strategy keeps its own memory. */
 export function Subjects() {
-  const { data, isSample } = useSubjects();
+  const r = useSubjects();
+  return <Gate r={r} title="Subjects">{(data) => <SubjectsView data={data} isSample={r.isSample} />}</Gate>;
+}
+
+function SubjectsView({ data, isSample }: { data: Subject[]; isSample: boolean }) {
   const [sel, setSel] = useState<Subject | null>(null);
+  const cold = data.filter((s) => s.state === "Cold start").length;
+  const personal = new Set(data.flatMap((s) => s.personalRules)).size;
+  const best = [...data].sort((a, b) => b.winRate - a.winRate)[0];
   return (
     <Page>
       <PageHeader title="Subjects" sub="Each wallet or strategy your agent trades for keeps its own memory." sample={isSample}>
-        <button type="button" className="btn btn-ink">
-          Add subject
-        </button>
+        {isLive ? null : (
+          <button type="button" className="btn btn-ink">
+            Add subject
+          </button>
+        )}
       </PageHeader>
       <StatStrip label="Subjects at a glance" className="mb-4">
-        <Stat size="sm" label="Subjects" value={data.length} context="1 cold start" />
-        <Stat size="sm" label="Settled cases" value={data.reduce((a, s) => a + s.cases, 0)} context="across all subjects" />
-        <Stat size="sm" label="Personal rules" value="5" context="plus 3 network" />
-        <Stat size="sm" label="Best subject" value="+3.1%" context="Main launch wallet" />
+        <Stat size="sm" label="Subjects" value={data.length} context={`${cold} cold start`} />
+        <Stat size="sm" label="Cases" value={data.reduce((a, s) => a + s.cases, 0)} context="across all subjects" />
+        <Stat size="sm" label="Personal rules" value={personal} context="active, subject-scoped" />
+        <Stat size="sm" label="Best win rate" value={best ? `${best.winRate}%` : "—"} context={best?.name ?? "no subjects yet"} />
       </StatStrip>
       <OpTable>
         <thead>
@@ -62,7 +73,7 @@ export function Subjects() {
               </td>
               <td className="n">{s.cases}</td>
               <td className="n">{s.winRate}%</td>
-              <td className={`n ${s.excessVsSol >= 0 ? "text-win" : "text-loss"}`}>{pctSigned(s.excessVsSol)}</td>
+              <td className={`n ${s.excessVsSol == null ? "text-sub" : s.excessVsSol >= 0 ? "text-win" : "text-loss"}`}>{pctSigned(s.excessVsSol)}</td>
               <td className="max-[900px]:hidden">
                 {s.personalRules.length ? (
                   <span className="flex gap-1">
@@ -83,6 +94,13 @@ export function Subjects() {
               </td>
             </LinkRow>
           ))}
+          {!data.length ? (
+            <tr>
+              <td colSpan={9} className="py-10 text-center text-sub">
+                No subjects yet. A subject appears when your agent records a case with a subject_id (one per wallet or strategy).
+              </td>
+            </tr>
+          ) : null}
         </tbody>
       </OpTable>
       <SlideOver open={!!sel} onClose={() => setSel(null)} width="side" title={sel?.name ?? ""} meta={sel ? <><span className="chip">{sel.id}</span><OpBadge tone={TONE[sel.state]}>{sel.state}</OpBadge></> : null}>
@@ -91,8 +109,8 @@ export function Subjects() {
             <StatStrip label="Subject record">
               <Stat label="Cases" value={sel.cases} context="settled" />
               <Stat label="Win rate" value={`${sel.winRate}%`} context="of settled cases" />
-              <Stat label="Excess vs SOL" value={pctSigned(sel.excessVsSol)} tone={sel.excessVsSol >= 0 ? "win" : undefined} context="per trade, 24h" />
-              <Stat label="Last trade" value={sel.lastTrade} context="WAT today" />
+              <Stat label="Excess vs SOL" value={pctSigned(sel.excessVsSol)} tone={sel.excessVsSol != null && sel.excessVsSol >= 0 ? "win" : undefined} context="per trade, 24h" />
+              <Stat label="Last trade" value={sel.lastTrade} context={isLive ? "not in the API yet" : "WAT today"} />
             </StatStrip>
             <div>
               <p className="lab mb-2">Personal rules</p>

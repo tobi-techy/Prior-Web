@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
 import { Term } from "@/components/ui/term";
 import { asOfToDay, dayLabel, dayShort, dayToAsOf, SPAN_DAYS } from "@/lib/as-of";
-import { GRAPH_EDGES, GRAPH_NODES, type GNode, type GNodeType } from "@/lib/data/graph";
+import { GRAPH_EDGES, GRAPH_NODES, type GEdge, type GNode, type GNodeType } from "@/lib/data/graph";
 import { useConsole } from "@/lib/state/console-context";
 import { useViewMode } from "@/lib/view-mode";
 
@@ -22,11 +22,11 @@ interface P {
 
 const radius = (n: GNode) => (n.type === "hub" ? Math.max(30, n.label.length * 3.6 + 14) : n.type === "case" ? 3 : 4 + 1.6 * Math.sqrt(n.evidence));
 
-function layout() {
+function layout(nodes: GNode[], edges: GEdge[]) {
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   const byId = new Map<string, P>();
-  const ps: P[] = GRAPH_NODES.map((n) => {
+  const ps: P[] = nodes.map((n) => {
     const p: P = { n, x: 0, y: 0, vx: 0, vy: 0, r: radius(n), q: n.type === "hub" ? 520 : n.type === "case" ? 40 : 240, deg: 0 };
     byId.set(n.id, p);
     return p;
@@ -37,7 +37,7 @@ function layout() {
     h.x = Math.cos(a) * 320;
     h.y = Math.sin(a) * 170;
   });
-  const links = GRAPH_EDGES.map((e) => {
+  const links = edges.map((e) => {
     const a = byId.get(e.a)!;
     const b = byId.get(e.b)!;
     a.deg++;
@@ -111,18 +111,19 @@ function layout() {
   return pos;
 }
 
-const POS = layout();
-const NODE = new Map(GRAPH_NODES.map((n) => [n.id, n]));
-const NEIGHBOURS = (() => {
+/** Layout and lookups for one graph. Pure, so the sample and live graphs share it. */
+function index(nodes: GNode[], edges: GEdge[]) {
   const m = new Map<string, Set<string>>();
-  for (const e of GRAPH_EDGES) {
+  for (const e of edges) {
     if (!m.has(e.a)) m.set(e.a, new Set());
     if (!m.has(e.b)) m.set(e.b, new Set());
     m.get(e.a)!.add(e.b);
     m.get(e.b)!.add(e.a);
   }
-  return m;
-})();
+  return { POS: layout(nodes, edges), NODE: new Map(nodes.map((n) => [n.id, n])), NEIGHBOURS: m };
+}
+
+const SAMPLE_GRAPH = { nodes: GRAPH_NODES, edges: GRAPH_EDGES };
 
 /* ---------- view ---------- */
 
@@ -158,7 +159,10 @@ function Swatch({ type }: { type: GNodeType }) {
  * Wheel or pinch to zoom around the cursor, drag to pan, hover to see a node's neighbours,
  * click to open it. The scrubber below shows memory as it was on any day.
  */
-export function MemoryGraph({ onOpen }: { onOpen: (kind: "rule" | "case", id: string) => void }) {
+export function MemoryGraph({ onOpen, graph = SAMPLE_GRAPH, timeline = true }: { onOpen: (kind: "rule" | "case", id: string) => void; graph?: { nodes: GNode[]; edges: GEdge[] }; timeline?: boolean }) {
+  const GRAPH_NODES = graph.nodes;
+  const GRAPH_EDGES = graph.edges;
+  const { POS, NODE, NEIGHBOURS } = useMemo(() => index(graph.nodes, graph.edges), [graph]);
   const { asOf, setAsOf } = useConsole();
   const { dev } = useViewMode();
   const wrap = useRef<HTMLDivElement>(null);
@@ -168,7 +172,7 @@ export function MemoryGraph({ onOpen }: { onOpen: (kind: "rule" | "case", id: st
   const [pinned, setPinned] = useState<string | null>(null);
   const [types, setTypes] = useState<TypeFilter>({ hub: true, rule: true, playbook: true, case: true });
   const [q, setQ] = useState("");
-  const [day, setDay] = useState(() => asOfToDay(asOf));
+  const [day, setDay] = useState(() => (timeline ? asOfToDay(asOf) : SPAN_DAYS));
   const [panning, setPanning] = useState(false);
   const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean; id: string | null } | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
@@ -176,13 +180,15 @@ export function MemoryGraph({ onOpen }: { onOpen: (kind: "rule" | "case", id: st
   const fitted = useRef(false);
 
   // Follow the console's As-of when it changes elsewhere (top bar presets).
-  useEffect(() => setDay(asOfToDay(asOf)), [asOf]);
+  useEffect(() => {
+    if (timeline) setDay(asOfToDay(asOf));
+  }, [asOf, timeline]);
 
   const match = useMemo(() => {
     const s = q.trim().toLowerCase().replace(/^\$/, "");
     if (!s) return null;
     return new Set(GRAPH_NODES.filter((n) => n.id.toLowerCase().includes(s) || n.label.toLowerCase().includes(s) || n.plain.toLowerCase().includes(s)).map((n) => n.id));
-  }, [q]);
+  }, [q, GRAPH_NODES]);
 
   const visible = useCallback((n: GNode) => types[n.type] && (n.type !== "hub" ? n.day <= day : true), [types, day]);
 
@@ -208,7 +214,7 @@ export function MemoryGraph({ onOpen }: { onOpen: (kind: "rule" | "case", id: st
       const k = clampK(Math.min((size.w - padX * 2) / Math.max(1, x1 - x0), (size.h - padTop - padBottom) / Math.max(1, y1 - y0), only ? 1.6 : 1.4));
       setView({ k, x: size.w / 2 - ((x0 + x1) / 2) * k, y: padTop + (size.h - padTop - padBottom) / 2 - ((y0 + y1) / 2) * k });
     },
-    [size, visible],
+    [size, visible, GRAPH_NODES, POS],
   );
 
   useEffect(() => {
@@ -569,7 +575,7 @@ export function MemoryGraph({ onOpen }: { onOpen: (kind: "rule" | "case", id: st
           </p>
         ) : null}
       </div>
-      <Scrubber
+      {timeline ? <Scrubber
         day={day}
         rules={shownRules}
         cases={shownCases}
@@ -578,7 +584,7 @@ export function MemoryGraph({ onOpen }: { onOpen: (kind: "rule" | "case", id: st
           setDay(d);
           setAsOf(dayToAsOf(d));
         }}
-      />
+      /> : null}
     </div>
   );
 }

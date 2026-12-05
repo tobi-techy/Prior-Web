@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Gate } from "@/components/data/screen-state";
+import { useViewScroller, VirtualRows } from "@/components/data/virtual-rows";
 import { OpBadge, type OpTone } from "@/components/ui/badge";
 import { Coin } from "@/components/ui/coin";
 import { Icon } from "@/components/ui/icon";
@@ -34,6 +36,7 @@ export function decidedShort(c: CheckBack, dev: boolean) {
   if (dev) return c.decidedBy.handle;
   if (kind === "rule" || kind === "playbook") return handle;
   if (kind === "screen") return "a screen";
+  if (kind === "agent") return "the agent";
   return "a similar trade";
 }
 
@@ -41,13 +44,20 @@ const verbFor = (d: Decision) => (d === "Skip" ? "Skipped" : d === "Sized down" 
 
 /** Check-backs: Prior revisits every trade, skips included, and settles it against SOL. */
 export function CheckBacks() {
-  const { data, isSample } = useCheckBacks();
+  const r = useCheckBacks();
+  return <Gate r={r} title="Check-backs">{(data) => <CheckBacksView data={data} isSample={r.isSample} />}</Gate>;
+}
+
+function CheckBacksView({ data, isSample }: { data: CheckBack[]; isSample: boolean }) {
   const { openPanel } = useConsole();
+  const scroller = useViewScroller();
   const { dev } = useViewMode();
-  const [f, setF] = useState<F>("pending");
+  const [f, setF] = useState<F>(() => (data.some((c) => c.status !== "Settled") ? "pending" : "all"));
   const [decision, setDecision] = useState<"" | Decision>("");
   const [outcome, setOutcome] = useState<"" | CheckBackOutcome>("");
-  const [venue, setVenue] = useState<"" | TradeVenue>("");
+  const [venue, setVenue] = useState<"" | TradeVenue | string>("");
+  const venues = useMemo(() => [...new Set(data.map((c) => c.venue))].sort(), [data]);
+  const decisions = useMemo(() => [...new Set(data.map((c) => c.decision))], [data]);
   const [asc, setAsc] = useState(true);
 
   const pending = data.filter((c) => c.status !== "Settled");
@@ -118,12 +128,7 @@ export function CheckBacks() {
           label={decision || "Any decision"}
           value={decision}
           onChange={setDecision}
-          options={[
-            { id: "", label: "Any decision" },
-            { id: "Buy", label: "Buy" },
-            { id: "Skip", label: "Skip" },
-            { id: "Sized down", label: "Sized down" },
-          ]}
+          options={[{ id: "", label: "Any decision" }, ...decisions.map((d) => ({ id: d, label: d }))]}
         />
         <Dropdown<"" | CheckBackOutcome>
           menuLabel="Outcome"
@@ -132,12 +137,12 @@ export function CheckBacks() {
           onChange={setOutcome}
           options={[{ id: "", label: "Any outcome" }, ...(Object.keys(OUTCOME_PLAIN) as CheckBackOutcome[]).map((o) => ({ id: o, label: OUTCOME_PLAIN[o] }))]}
         />
-        <Dropdown<"" | TradeVenue>
+        <Dropdown<"" | TradeVenue | string>
           menuLabel="Venue"
           label={venue || "Any venue"}
           value={venue}
           onChange={setVenue}
-          options={[{ id: "", label: "Any venue" }, ...(["Jupiter", "Raydium", "Pump.fun", "Meteora"] as TradeVenue[]).map((v) => ({ id: v, label: v }))]}
+          options={[{ id: "", label: "Any venue" }, ...venues.map((v) => ({ id: v, label: v }))]}
         />
         {filtered ? (
           <button type="button" className="text-xs text-sub underline underline-offset-2 hover:text-ink" onClick={() => (setDecision(""), setOutcome(""), setVenue(""))}>
@@ -171,7 +176,7 @@ export function CheckBacks() {
           </tr>
         </thead>
         <tbody>
-          {rows.map((c) => (
+          <VirtualRows rows={rows} scrollRef={scroller} rowHeight={58} cols={9} render={(c) => (
             <LinkRow key={c.id} onOpen={() => openPanel("checkback", c.id)} aria-label={`Open ${c.token} check-back`}>
               <td>
                 <span className="flex items-center gap-2.5">
@@ -179,7 +184,7 @@ export function CheckBacks() {
                   <span>
                     <b className="font-medium text-ink">${c.token}</b>
                     <small className="block text-xs leading-4 text-sub">
-                      {c.venue} · {c.side} <span className="font-mono">${c.sizeUsd}</span>
+                      {c.venue} · {c.side} {c.sizeUsd != null ? <span className="font-mono">${c.sizeUsd}</span> : null}
                     </small>
                   </span>
                 </span>
@@ -208,11 +213,17 @@ export function CheckBacks() {
                 <Icon name="right" />
               </td>
             </LinkRow>
-          ))}
+          )} />
           {!rows.length ? (
             <tr>
               <td colSpan={9} className="py-8 text-center text-sub">
-                No check-backs match these filters.
+                {filtered
+                  ? "No check-backs match these filters."
+                  : f === "pending"
+                    ? "Nothing is pending. Every recorded decision has been checked back."
+                    : f === "settled"
+                      ? "No settled check-backs yet. First ones land after the 24h horizon."
+                      : "No decisions recorded yet. Check-backs start when your agent records its first case."}
               </td>
             </tr>
           ) : null}

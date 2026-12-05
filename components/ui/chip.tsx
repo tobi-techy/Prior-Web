@@ -6,7 +6,7 @@ export function Chip({ children, className = "" }: { children: ReactNode; classN
 }
 
 /** API key scope chip. Data palette, not status colour. */
-export function ScopeChip({ scope }: { scope: "record" | "recall" | "read" }) {
+export function ScopeChip({ scope }: { scope: "record" | "recall" | "read" | "admin" }) {
   return <span className={`kchip kchip-${scope}`}>{scope}</span>;
 }
 
@@ -14,8 +14,17 @@ export function ScopeChip({ scope }: { scope: "record" | "recall" | "read" }) {
 export function SampleChip({ show = true }: { show?: boolean }) {
   if (!show) return null;
   return (
-    <span className="sample-chip" title="These numbers are sample data. Set NEXT_PUBLIC_PRIOR_API_URL to read your agent.">
+    <span className="sample-chip" title="These numbers are sample data. Set PRIOR_API_URL and PRIOR_API_KEY on the console host to read your agent.">
       Sample data
+    </span>
+  );
+}
+
+/** Marks a screen or section the Prior API does not serve yet. Its content is illustrative. */
+export function PreviewChip({ note = "Not served by the Prior API yet. Shown for layout only." }: { note?: string }) {
+  return (
+    <span className="sample-chip" title={note}>
+      Preview
     </span>
   );
 }

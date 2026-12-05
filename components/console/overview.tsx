@@ -8,7 +8,9 @@ import { SampleChip } from "@/components/ui/chip";
 import { Coin } from "@/components/ui/coin";
 import { Icon } from "@/components/ui/icon";
 import { Tabs } from "@/components/ui/tabs";
+import { Gate } from "@/components/data/screen-state";
 import { useOverview } from "@/lib/hooks/data";
+import type { OverviewData } from "@/lib/types";
 import { useConsole } from "@/lib/state/console-context";
 
 type Range = "24h" | "7d" | "30d";
@@ -44,10 +46,14 @@ const H2 = ({ children, id }: { children: React.ReactNode; id?: string }) => (
 /** Overview: calm by design. Stat strip, daily bars, health ring, what needs you, what changed, recent decisions. */
 export function Overview() {
   const [range, setRange] = useState<Range>("7d");
-  const { data: o, isSample } = useOverview(range);
+  const r = useOverview(range);
+  return <Gate r={r} title="Overview">{(o) => <OverviewView o={o} isSample={r.isSample} range={range} setRange={setRange} />}</Gate>;
+}
+
+function OverviewView({ o, isSample, range, setRange }: { o: OverviewData; isSample: boolean; range: Range; setRange: (r: Range) => void }) {
   const { openPanel, setAskOpen } = useConsole();
   const [approved, setApproved] = useState(false);
-  const k = o.ranges[range];
+  const k = o.kpis;
   const needs = o.needs.map((n) => (n.id === "r21" && approved ? { ...n, title: "R-21 approved", detail: "Now active: skip coins with fewer than 500 holders after 10 min", actions: [{ label: "Open in Memory", action: "rule:R-21" }], done: true } : { ...n, done: false }));
   const open = needs.filter((n) => !n.done).length;
   const run = (a?: { action?: string }) => {
@@ -65,7 +71,7 @@ export function Overview() {
             <h1 className="flex items-center gap-2.5 text-2xl leading-8 font-semibold tracking-[-0.4px] text-ink">
               Overview <SampleChip show={isSample} />
             </h1>
-            <p className="mt-1 text-sub">How Launch scout is doing this week, and what needs you.</p>
+            <p className="mt-1 text-sub">How your agent is doing over the {k.when}, and what needs you.</p>
           </div>
           <Tabs<Range>
             variant="sans"
@@ -102,21 +108,22 @@ export function Overview() {
             <p className="mt-1 text-sub">Each bar is one day: what the trades Prior told you to skip would have lost.</p>
             <p className="mt-4 text-[32px] leading-10 font-semibold tracking-[-0.8px] tabular-nums">{o.savedTotal}</p>
             <p className="font-mono text-xs text-win">{o.savedDelta}</p>
+            {o.bars.length ? (
             <DailyBars
               data={o.bars}
-              label="Money saved per day over 14 days, highest $160 on 2 Dec; $20 so far today"
-              tip={(d, i) => {
-                const s = Math.max(1, Math.round(d.usd / 40));
-                return `${d.day}${i === o.bars.length - 1 ? " (today so far)" : ""} · $${d.usd} saved · ${s} ${s === 1 ? "trade" : "trades"} skipped`;
-              }}
+              label={`Money saved per day: ${o.bars.map((b) => `${b.day} $${b.usd}`).join(", ")}`}
+              tip={(d) => `${d.day} · $${d.usd} saved`}
             />
+            ) : (
+              <p className="mt-4 rounded-lg border border-dashed border-ln px-4 py-6 text-center text-sub">No skipped trade has settled in this window yet, so nothing is counted as saved.</p>
+            )}
           </OvCard>
           <OvCard aria-labelledby="ovmh">
             <H2 id="ovmh">Memory health</H2>
             <div className="mt-4 flex items-center gap-5">
-              <HealthRing score={o.health.score} />
+              {o.health.score != null ? <HealthRing score={o.health.score} /> : null}
               <div>
-                <p className="text-base leading-6 font-semibold">{o.health.label}</p>
+                <p className="text-base leading-6 font-semibold" title={o.health.scoreNote}>{o.health.label}</p>
                 <p className="mt-1 text-sub">
                   {o.health.rulesActive} rules active · {approved ? 0 : o.health.waiting} waiting for you
                 </p>
@@ -172,6 +179,7 @@ export function Overview() {
               <Icon name="list" className="text-check" />
               What&apos;s changed
             </H2>
+            {o.changes.length ? null : <p className="mt-3 text-sub">No rule changed in this window.</p>}
             <ul className="mt-2">
               {o.changes.map((c) => (
                 <li key={c.label} className="grid grid-cols-[112px_minmax(0,1fr)] gap-4 border-ln py-4 last:pb-0 max-[640px]:grid-cols-1 max-[640px]:gap-0.5 [&+li]:border-t">
@@ -200,7 +208,7 @@ export function Overview() {
               </thead>
               <tbody>
                 {o.recent.map((r) => (
-                  <tr key={r.token + r.time} className="hover:bg-soft">
+                  <tr key={r.id ?? r.token + r.time} className={`hover:bg-soft ${r.id ? "cursor-pointer" : ""}`} onClick={r.id ? () => openPanel("case", r.id!) : undefined}>
                     <td className="h-[52px] border-b border-ln px-4 whitespace-nowrap">
                       <span className="flex items-center gap-2.5 font-medium">
                         <Coin coin={r.coin} size={20} />${r.token}

@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { useSWRConfig } from "swr";
+import { isLive } from "@/lib/api/config";
+import { key as resourceKey } from "@/lib/api/resources";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { CodeBlock } from "@/components/ui/code-block";
 import { CopyButton, CopyId } from "@/components/ui/copy-id";
@@ -29,13 +32,21 @@ function Kv({ label, children }: { label: React.ReactNode; children: React.React
 }
 
 /** Case slide-over: snapshot, what Prior recalled, outcome, review reason and the replay audit. */
-export function CasePanel({ detail, open, onClose, onPrev, onNext, onOpenCase, onOpenRule }: { detail: CaseDetail | null; open: boolean; onClose: () => void; onPrev?: () => void; onNext?: () => void; onOpenCase: (id: string) => void; onOpenRule: (id: string) => void }) {
+export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOpenCase, onOpenRule }: { detail: CaseDetail | null; loading?: string | null; open: boolean; onClose: () => void; onPrev?: () => void; onNext?: () => void; onOpenCase: (id: string) => void; onOpenRule: (id: string) => void }) {
   const { dev } = useViewMode();
   const [tab, setTab] = useState<Tab>("overview");
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
   const [override, setOverride] = useState<Record<string, "retire" | "keep">>({});
   const [rerun, setRerun] = useState(false);
-  if (!detail) return <SlideOver open={false} onClose={onClose} title="">{null}</SlideOver>;
+  const { mutate } = useSWRConfig();
+  if (!detail)
+    return (
+      <SlideOver open={open && !!loading} onClose={onClose} title="Case">
+        <p className="text-sub" role="status">
+          {loading}
+        </p>
+      </SlideOver>
+    );
   const isReviewed = reviewed[detail.id];
   const ovr = override[detail.id];
   const t: Tab = dev ? tab : "overview";
@@ -77,7 +88,7 @@ export function CasePanel({ detail, open, onClose, onPrev, onNext, onOpenCase, o
     >
       {t === "trace" ? (
         <div>
-          <p className="mb-3 text-sub">Every step Prior ran for this decision, in order. Times are WAT.</p>
+          <p className="mb-3 text-sub">{detail.trace.length ? "Every step Prior ran for this decision, in order. Times are WAT." : "The per-step trace of the original recall is not stored by the API yet. The replay audit below re-runs it at the cutoff."}</p>
           <div className="overflow-x-auto">
             <table className="t [&_td]:h-10 [&_th]:static">
               <thead>
@@ -122,7 +133,7 @@ export function CasePanel({ detail, open, onClose, onPrev, onNext, onOpenCase, o
             <div className="mt-3 rounded-[10px] bg-review-bg px-3.5 py-3 text-ink">
               <p className="lab mb-1.5 text-review">Why it needs review</p>
               <p>{detail.review.reason}</p>
-              {ovr ? (
+              {isLive ? null : ovr ? (
                 <p className="mt-2.5 text-sub">{ovr === "retire" ? "Override retired. R-14 now skips wallet_7xk above 30%." : "Override kept at 45% for wallet_7xk."}</p>
               ) : (
                 <div className="mt-2.5 flex flex-wrap gap-2">
@@ -205,6 +216,7 @@ export function CasePanel({ detail, open, onClose, onPrev, onNext, onOpenCase, o
             </div>
             <div>
               <p className="lab mb-1.5">Similar past cases</p>
+              {!detail.nearest.length ? <p className="text-sub">Similar past cases are not served by the Prior API yet.</p> : null}
               {detail.nearest.map((n) => (
                 <button
                   key={n.caseId}
@@ -228,6 +240,7 @@ export function CasePanel({ detail, open, onClose, onPrev, onNext, onOpenCase, o
               ))}
               <p className="mt-1.5 text-xs text-sub">The closest settled trades by snapshot. Prior weighs them alongside the rules.</p>
               <p className="lab mt-4 mb-1.5">What Prior recalled</p>
+              {!detail.recalled.length ? <p className="text-sub">Memory held no rule for this agent at the decision&apos;s cutoff.</p> : null}
               {detail.recalled.map((r) => (
                 <div key={r.id} className="flex min-h-[34px] items-center gap-2.5 border-b border-ln">
                   <button type="button" className="copyid" onClick={() => onOpenRule(r.id)} aria-label={`Open ${r.id}`}>
@@ -270,12 +283,22 @@ export function CasePanel({ detail, open, onClose, onPrev, onNext, onOpenCase, o
                 </dl>
                 ) : null}
                 <div className="mb-2.5 flex gap-2">
-                  <button type="button" className="btn" onClick={() => (setRerun(true), setTimeout(() => setRerun(false), 600))}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setRerun(true);
+                      if (isLive) void mutate(resourceKey.replay(detail.id)).finally(() => setRerun(false));
+                      else setTimeout(() => setRerun(false), 600);
+                    }}
+                  >
                     Run replay again
                   </button>
-                  <button type="button" className="btn">
-                    Dispute
-                  </button>
+                  {isLive ? null : (
+                    <button type="button" className="btn">
+                      Dispute
+                    </button>
+                  )}
                 </div>
                 {dev ? (
                   <div className="cli">
@@ -287,9 +310,11 @@ export function CasePanel({ detail, open, onClose, onPrev, onNext, onOpenCase, o
             )}
           </div>
           <div className="mt-4 flex justify-end gap-2 border-t border-ln pt-3.5">
-            <button type="button" className="btn">
-              Promote to rule
-            </button>
+            {isLive ? null : (
+              <button type="button" className="btn">
+                Promote to rule
+              </button>
+            )}
             {detail.review ? (
               <button type="button" className="btn btn-ink" onClick={() => setReviewed((r) => ({ ...r, [detail.id]: true }))}>
                 {isReviewed ? (

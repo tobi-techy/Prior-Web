@@ -22,10 +22,10 @@ export interface GNode {
   /** Evidence count, drives size. */
   evidence: number;
   state: GState;
-  hub?: SignalHub;
+  hub?: SignalHub | string;
   /** Palette slot 1 to 5 for signal hubs. */
   slot?: number;
-  scope?: "Personal" | "Network";
+  scope?: "Personal" | "Network" | "Agent";
   coin?: string;
   rule?: Rule;
   caseRef?: Case;

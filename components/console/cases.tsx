@@ -1,6 +1,10 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import { Gate } from "@/components/data/screen-state";
+import { VIRTUALIZE_OVER, VirtualRows } from "@/components/data/virtual-rows";
+import { isLive } from "@/lib/api/config";
+import { watLong } from "@/lib/time";
 import { Badge } from "@/components/ui/badge";
 import { SampleChip } from "@/components/ui/chip";
 import { Coin } from "@/components/ui/coin";
@@ -43,13 +47,19 @@ function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
 
 /** Cases: every decision, with the review dot kept separate from the outcome. Footer totals come from the rows. */
 export function Cases() {
-  const { data, isSample } = useCases();
+  const r = useCases();
+  return <Gate r={r} title="Cases">{(data) => <CasesView data={data} isSample={r.isSample} />}</Gate>;
+}
+
+function CasesView({ data, isSample }: { data: Case[]; isSample: boolean }) {
   const { openPanel, asOf, subject } = useConsole();
+  const scroller = useRef<HTMLDivElement>(null);
   const [review, setReview] = useState(false);
   const [q, setQ] = useState("");
 
   const scoped = useMemo(
-    () => data.filter((c) => (!asOf || c.decidedAt.slice(0, 16) <= asOf) && (!subject || c.subject === subject)),
+    // Live data is already sliced at as_of by the API; the sample is filtered here.
+    () => data.filter((c) => (isLive || !asOf || c.decidedAt.slice(0, 16) <= asOf) && (!subject || c.subject === subject)),
     [data, asOf, subject],
   );
   const list = scoped.filter((c) => (!review || c.needsReview) && (!q || c.token.toLowerCase().includes(q.toLowerCase().replace("$", ""))));
@@ -86,7 +96,7 @@ export function Cases() {
           Export
         </button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-auto">
         {list.length ? (
           <Table>
             <thead>
@@ -100,8 +110,8 @@ export function Cases() {
                 <th aria-label="Actions" />
               </tr>
             </thead>
-            <tbody className="stagger">
-              {list.map((c) => (
+            <tbody className={list.length > VIRTUALIZE_OVER ? "" : "stagger"}>
+              <VirtualRows rows={list} scrollRef={scroller} rowHeight={52} cols={7} render={(c) => (
                 <LinkRow key={c.id} onOpen={() => openPanel("case", c.id)} aria-label={`Open $${c.token} case`}>
                   <td>
                     <div className="flex items-center gap-2.5">
@@ -110,7 +120,7 @@ export function Cases() {
                       <div>
                         <b className="block leading-[18px] font-medium text-ink">${c.token}</b>
                         <small className="block text-xs leading-4 text-sub">
-                          {c.subject} · {c.strategy}
+                          {[c.subject, c.strategy].filter(Boolean).join(" · ")}
                         </small>
                       </div>
                     </div>
@@ -137,7 +147,7 @@ export function Cases() {
                     </span>
                   </td>
                   <td>
-                    <span className="inline-flex items-center gap-1.5 [&>svg]:text-sub" title={`${c.decidedAt.slice(8, 10)} Dec ${c.seenAt} WAT`}>
+                    <span className="inline-flex items-center gap-1.5 [&>svg]:text-sub" title={isLive ? watLong(c.decidedAt) : `${c.decidedAt.slice(8, 10)} Dec ${c.seenAt} WAT`}>
                       <Icon name="clock" size={14} />
                       <span className="m">{c.seenAt}</span>
                     </span>
@@ -146,7 +156,7 @@ export function Cases() {
                     <RowMenu c={c} onOpen={() => openPanel("case", c.id)} />
                   </td>
                 </LinkRow>
-              ))}
+              )} />
             </tbody>
           </Table>
         ) : (

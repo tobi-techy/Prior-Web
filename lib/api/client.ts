@@ -1,42 +1,20 @@
 /**
- * Typed fetcher for the Prior API.
- * Base URL comes from NEXT_PUBLIC_PRIOR_API_URL. While `useSample` is on (the default, or whenever
- * no base URL is set) every screen reads bundled sample data instead, and shows a "Sample data" chip.
+ * Browser client for the Prior API. It only ever calls the console's own proxy at /api/prior,
+ * which adds the server-held key; the key is never in the bundle or in a response.
  */
+import { PROXY_BASE } from "./config";
+import { errorFrom, PriorApiError } from "./errors";
+import type { Transport } from "./transport";
 
-export const API_BASE = (process.env.NEXT_PUBLIC_PRIOR_API_URL ?? "").replace(/\/$/, "");
-export const useSample = !API_BASE || process.env.NEXT_PUBLIC_PRIOR_USE_SAMPLE !== "false";
-
-export class PriorApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = "PriorApiError";
-  }
-}
-
-export async function priorFetch<T>(path: string, init?: RequestInit & { key?: string }): Promise<T> {
-  if (!API_BASE) throw new PriorApiError(0, "NEXT_PUBLIC_PRIOR_API_URL is not set");
-  const headers = new Headers(init?.headers);
-  headers.set("Accept", "application/json");
-  if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  if (init?.key) headers.set("Authorization", `Bearer ${init.key}`);
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
-  if (!res.ok) throw new PriorApiError(res.status, `${res.status} ${res.statusText} on ${path}`);
-  return (await res.json()) as T;
-}
-
-/** Endpoint map. Every data hook names its path here so wiring to the live API is one place. */
-export const endpoints = {
-  overview: (range: string) => `/v1/stats?range=${range}`,
-  cases: "/v1/cases",
-  case: (id: string) => `/v1/cases/${id}`,
-  rules: "/v1/memory",
-  subjects: "/v1/subjects",
-  checkBacks: "/v1/check-backs",
-  keys: "/v1/keys",
-  venues: "/v1/adapters",
-  evals: "/v1/evals",
-} as const;
+export const priorClient: Transport = async (path, init) => {
+  const res = await fetch(`${PROXY_BASE}${path}`, {
+    method: init?.method ?? "GET",
+    headers: init?.body !== undefined ? { "Content-Type": "application/json", Accept: "application/json" } : { Accept: "application/json" },
+    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    signal: init?.signal,
+  });
+  const body: unknown = await res.json().catch(() => null);
+  if (!res.ok) throw errorFrom(res.status, body);
+  if (body === null) throw new PriorApiError(res.status, "bad_body", "Prior API answered with no JSON");
+  return body;
+};

@@ -1,6 +1,13 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { useSWRConfig } from "swr";
+import { Gate } from "@/components/data/screen-state";
+import { priorClient } from "@/lib/api/client";
+import { isLive } from "@/lib/api/config";
+import { PriorApiError } from "@/lib/api/errors";
+import { mapKey, parseKeyCreated } from "@/lib/api/map/keys";
+import { key as resourceKey } from "@/lib/api/resources";
 import { Badge } from "@/components/ui/badge";
 import { ScopeChip, SampleChip } from "@/components/ui/chip";
 import { CopyButton } from "@/components/ui/copy-id";
@@ -55,22 +62,59 @@ function KeyMenu({ k, onRevoke }: { k: ApiKey; onRevoke: () => void }) {
 
 /** API keys: one key per use, scoped, revocable. Create shows the full key once. */
 export function ApiKeys() {
-  const { data, isSample } = useKeys();
-  const [keys, setKeys] = useState<ApiKey[]>(data);
+  const r = useKeys();
+  return <Gate r={r} title="API keys">{(data) => <ApiKeysView data={data} isSample={r.isSample} />}</Gate>;
+}
+
+function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) {
+  const { mutate } = useSWRConfig();
+  // Sample mode keeps edits in local state; live mode always renders the API's list.
+  const [local, setLocal] = useState<ApiKey[]>(data);
+  const keys = isLive ? data : local;
+  const setKeys = setLocal;
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", env: "test" as "test" | "live", scopes: ["record", "recall"] as ApiKey["scopes"] });
   const [created, setCreated] = useState<{ full: string; row: ApiKey } | null>(null);
   const active = keys.filter((k) => !k.revoked);
   const last = Math.min(...active.map((k) => k.lastUsedMin ?? Infinity));
+  const lastDay = active.map((k) => k.lastUsedAt ?? "").sort().pop() || null;
   const ok = form.name.trim() && form.scopes.length;
 
-  const create = () => {
+  const create = async () => {
     if (!ok) return;
+    if (isLive) {
+      // POST /v1/keys (admin scope). The token comes back once and is never stored by the console.
+      setBusy(true);
+      setErr("");
+      try {
+        const made = parseKeyCreated(await priorClient("/v1/keys", { method: "POST", body: { name: form.name.trim(), env: form.env, scopes: form.scopes, synthetic: false } }));
+        setCreated({ full: made.token, row: mapKey(made, null) });
+        await mutate(resourceKey.keys());
+      } catch (e) {
+        setErr(e instanceof PriorApiError ? e.plain : "The key was not created.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     const full = `pr_${form.env}_8c1e${"0123456789abcdef".repeat(2).slice(0, 28)}`;
     setCreated({ full, row: { id: `k${keys.length}`, name: form.name.trim(), env: form.env, last4: full.slice(-4), scopes: form.scopes, lastUsedMin: null, lastUsedAt: null, createdBy: "tobi@", created: "3 Dec" } });
   };
+  /** POST /v1/keys/{id}/revoke in live mode; local in sample mode. */
+  const revoke = async (k: ApiKey) => {
+    if (!isLive) return setKeys((all) => all.map((x) => (x.id === k.id ? { ...x, revoked: "3 Dec" } : x)));
+    setErr("");
+    try {
+      await priorClient(`/v1/keys/${encodeURIComponent(k.id)}/revoke`, { method: "POST", body: {} });
+      await mutate(resourceKey.keys());
+    } catch (e) {
+      setErr(e instanceof PriorApiError ? e.plain : "The key was not revoked.");
+    }
+  };
   const close = () => {
-    if (created) setKeys((k) => [created.row, ...k]);
+    if (created && !isLive) setKeys((k) => [created.row, ...k]);
     setCreated(null);
     setOpen(false);
     setForm({ name: "", env: "test", scopes: ["record", "recall"] });
@@ -80,13 +124,18 @@ export function ApiKeys() {
     <div className="stagger mx-auto w-full max-w-[1200px]">
       <div className="mt-2 mb-6 flex items-center gap-4 border-b border-ln pb-5">
         <p className="h min-w-0 truncate">
-          {keys.length} keys, {active.length} active. Last used {relMinutes(last)}.
+          {keys.length} keys, {active.length} active. Last used {isLive ? (lastDay ?? "never") : relMinutes(last)}.
         </p>
         <SampleChip show={isSample} />
         <button type="button" className="btn btn-ink ml-auto" onClick={() => setOpen(true)}>
           Create key
         </button>
       </div>
+      {err && !open ? (
+        <p role="alert" className="mb-3 text-loss">
+          {err}
+        </p>
+      ) : null}
       <div className="overflow-x-auto">
         <Table>
           <thead>
@@ -113,7 +162,7 @@ export function ApiKeys() {
                   </td>
                   <td>
                     <span className={`inline-flex items-center gap-1 font-mono text-xs ${k.revoked ? "text-sub line-through decoration-strong" : "text-ink"}`}>
-                      {pre}••••••••{k.last4}
+                      {k.prefix ? `${k.prefix}••••` : `${pre}••••••••${k.last4}`}
                     </span>
                   </td>
                   <td>
@@ -125,14 +174,14 @@ export function ApiKeys() {
                   <td>
                     <span className="inline-flex items-center gap-1.5 [&>svg]:text-sub" title={k.lastUsedAt ?? "Not used yet"}>
                       <Icon name="clock" size={14} />
-                      <span className="font-mono text-xs text-ink">{relMinutes(k.lastUsedMin)}</span>
+                      <span className="font-mono text-xs text-ink">{isLive ? (k.lastUsedAt ?? "Never") : relMinutes(k.lastUsedMin)}</span>
                     </span>
                   </td>
                   <td>
-                    <b className="block leading-[18px] font-medium text-ink">{k.createdBy}</b>
+                    <b className="block leading-[18px] font-medium text-ink">{k.createdBy ?? "—"}</b>
                     <small className="block text-xs leading-4 text-sub">{k.revoked ? `Revoked ${k.revoked}` : `Created ${k.created}`}</small>
                   </td>
-                  <td>{k.revoked ? null : <KeyMenu k={k} onRevoke={() => setKeys((all) => all.map((x) => (x.id === k.id ? { ...x, revoked: "3 Dec" } : x)))} />}</td>
+                  <td>{k.revoked ? null : <KeyMenu k={k} onRevoke={() => void revoke(k)} />}</td>
                 </tr>
               );
             })}
@@ -154,7 +203,7 @@ export function ApiKeys() {
             <div className="flex flex-col gap-1.5">
               <span className="lab">.env</span>
               <div className="cli">
-                <code>PRIOR_KEY=pr_{created.row.env}_8c1e…</code>
+                <code>PRIOR_KEY={created.full.slice(0, 16)}…</code>
                 <CopyButton text={`PRIOR_KEY=${created.full}`} />
               </div>
             </div>
@@ -165,7 +214,7 @@ export function ApiKeys() {
             </div>
           </div>
         ) : (
-          <form className="flex flex-col gap-5" onSubmit={(e) => (e.preventDefault(), create())}>
+          <form className="flex flex-col gap-5" onSubmit={(e) => (e.preventDefault(), void create())}>
             <label className="flex flex-col gap-1.5">
               <span className="lab">Name</span>
               <span className="field w-full max-w-80">
@@ -194,9 +243,10 @@ export function ApiKeys() {
               ))}
             </fieldset>
             <div>
-              <button type="submit" className="btn btn-ink" disabled={!ok}>
-                Create {form.env} key
+              <button type="submit" className="btn btn-ink" disabled={!ok || busy}>
+                {busy ? "Creating…" : `Create ${form.env} key`}
               </button>
+              {err ? <p role="alert" className="mt-2 text-loss">{err}</p> : null}
             </div>
           </form>
         )}

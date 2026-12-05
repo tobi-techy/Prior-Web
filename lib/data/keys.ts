@@ -11,4 +11,5 @@ export const SCOPES: { id: ApiKey["scopes"][number]; help: string }[] = [
   { id: "record", help: "Write Cases." },
   { id: "recall", help: "Read memory before a trade." },
   { id: "read", help: "Dashboards and exports." },
+  { id: "admin", help: "Create and revoke keys, approve and pause rules." },
 ];

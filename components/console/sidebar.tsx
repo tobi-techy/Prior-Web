@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import { Icon } from "@/components/ui/icon";
+import { isLive } from "@/lib/api/config";
 import { Kbd } from "@/components/ui/kbd";
 import { AGENTS } from "@/lib/data/agents";
 import { DEV_NAV, NAV, type NavItem } from "@/lib/nav";
@@ -22,7 +23,7 @@ function NavLink({ item, active }: { item: NavItem; active: boolean }) {
     >
       <Icon name={item.icon} />
       {item.label}
-      {item.count ? <span className="ml-auto font-mono text-xs text-sub">{item.count}</span> : null}
+      {item.count && !isLive ? <span className="ml-auto font-mono text-xs text-sub">{item.count}</span> : null}
     </Link>
   );
 }
@@ -39,7 +40,8 @@ export function Sidebar() {
   }, []);
   useDismiss(ref, open, close);
   const theme = useThemeMode();
-  const agent = AGENTS[0]!;
+  // Live: the API has no endpoint that names the key's agent yet (see the gap spec), so no sample name is shown.
+  const agent = isLive ? { ...AGENTS[0]!, name: "This agent" } : AGENTS[0]!;
 
   return (
     <aside className="relative flex min-h-0 flex-col gap-0.5 border-r border-ln bg-[var(--side)] px-2.5 py-3" aria-label="Console">
@@ -59,7 +61,7 @@ export function Sidebar() {
         </button>
         {open ? (
           <div role="menu" className="pop top-10 right-[-30px] left-0">
-            {AGENTS.map((a, i) => (
+            {(isLive ? [agent] : AGENTS).map((a, i) => (
               <button key={a.id} type="button" role="menuitem" className={`mi ${i === 0 ? "bg-soft" : ""}`}>
                 <img src={a.logo} alt="" width={16} height={16} className="rounded-full" />
                 {a.name}

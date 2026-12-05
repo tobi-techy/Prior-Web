@@ -4,8 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Coin } from "@/components/ui/coin";
 import { Icon } from "@/components/ui/icon";
-import { CASES } from "@/lib/data/cases";
-import { RULES } from "@/lib/data/rules";
+import { useCases, useRules } from "@/lib/hooks/data";
 import { DEV_NAV, NAV } from "@/lib/nav";
 import { useConsole } from "@/lib/state/console-context";
 
@@ -25,6 +24,9 @@ export function CommandPalette() {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   const inRef = useRef<HTMLInputElement>(null);
+  // Same data as the screens (live or sample); the palette reads it only while open.
+  const casesData = useCases(paletteOpen).data;
+  const rulesData = useRules(paletteOpen).data;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -48,14 +50,14 @@ export function CommandPalette() {
   const items = useMemo<Item[]>(() => {
     const close = () => setPaletteOpen(false);
     const all: Item[] = [
-      ...CASES.map((c) => ({ id: c.id, group: "Cases" as const, label: `$${c.token}`, hint: c.id, coin: c.coin, run: () => (close(), openPanel("case", c.id)) })),
-      ...RULES.map((r) => ({ id: r.id, group: "Rules" as const, label: r.id, hint: r.sentence, run: () => (close(), openPanel("rule", r.id)) })),
+      ...(casesData ?? []).map((c) => ({ id: c.id, group: "Cases" as const, label: `$${c.token}`, hint: c.id, coin: c.coin, run: () => (close(), openPanel("case", c.id)) })),
+      ...(rulesData ?? []).map((r) => ({ id: r.id, group: "Rules" as const, label: r.id, hint: r.sentence, run: () => (close(), openPanel("rule", r.id)) })),
       ...[...NAV, ...DEV_NAV].map((n) => ({ id: n.href, group: "Go to" as const, label: n.label, hint: n.href.replace("/console/", ""), run: () => (close(), router.push(n.href)) })),
     ];
     const s = q.trim().toLowerCase().replace(/^\$/, "");
     if (!s) return all.filter((i) => i.group !== "Cases").slice(0, 10).concat(all.filter((i) => i.group === "Cases").slice(0, 4));
     return all.filter((i) => `${i.label} ${i.hint}`.toLowerCase().replace(/\$/g, "").includes(s)).slice(0, 12);
-  }, [q, openPanel, router, setPaletteOpen]);
+  }, [q, openPanel, router, setPaletteOpen, casesData, rulesData]);
 
   if (!paletteOpen) return null;
   const groups = ["Cases", "Rules", "Go to"] as const;

@@ -1,27 +1,29 @@
-import type { OverviewData } from "@/lib/types";
+import type { OverviewData, OverviewKpis, OverviewRange } from "@/lib/types";
 
 const days = ["20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30", "1", "2", "3"];
 const usd = [40, 65, 30, 90, 55, 70, 120, 60, 85, 140, 95, 110, 160, 20];
 
-export const OVERVIEW: OverviewData = {
-  ranges: {
-    "24h": { when: "last 24 hours", values: ["36", "25", "—", "$170"] },
-    "7d": {
-      when: "last 7 days",
-      values: ["254", "158", "61%", "$1,140"],
-      deltas: [
-        { text: "▲ 8.1%", good: true },
-        { text: "▲ 12.5%", good: false },
-        { text: "▲ 8 pts", good: true },
-        { text: "▲ 22%", good: true },
-      ],
-    },
-    "30d": { when: "last 30 days", values: ["1,080", "608", "—", "$4,320"] },
+export const SAMPLE_KPIS: Record<OverviewRange, OverviewKpis> = {
+  "24h": { when: "last 24 hours", values: ["36", "25", "—", "$170"] },
+  "7d": {
+    when: "last 7 days",
+    values: ["254", "158", "61%", "$1,140"],
+    deltas: [
+      { text: "▲ 8.1%", good: true },
+      { text: "▲ 12.5%", good: false },
+      { text: "▲ 8 pts", good: true },
+      { text: "▲ 22%", good: true },
+    ],
   },
+  "30d": { when: "last 30 days", values: ["1,080", "608", "—", "$4,320"] },
+};
+
+export const OVERVIEW: OverviewData = {
+  kpis: SAMPLE_KPIS["7d"]!,
   savedTotal: "$1,140",
   savedDelta: "▲ 22% vs last week",
   bars: days.map((label, i) => ({ label, day: i < 11 ? `${20 + i} Nov` : `${i - 10} Dec`, usd: usd[i] ?? 0 })),
-  health: { score: 82, label: "Learning well", rulesActive: 12, waiting: 1 },
+  health: { score: 82, scoreNote: "memory health score", label: "Learning well", rulesActive: 12, waiting: 1 },
   healthFacts: [
     { label: "Replay check", value: "100 / 100 passed" },
     { label: "Check-backs", value: "3 running late", tone: "warn" },

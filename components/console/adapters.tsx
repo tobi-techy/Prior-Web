@@ -12,12 +12,12 @@ const TONE: Record<VenueStatus, "" | "g" | "b" | "a"> = { Connected: "g", Availa
 
 /** Adapters: where Prior gets fills and signals, and how the agent reaches it. */
 export function Adapters() {
-  const { data, isSample } = useVenues();
+  const { data, isSample, preview } = useVenues();
   const [sel, setSel] = useState(data[0]?.id ?? "");
   const v = data.find((x) => x.id === sel);
   return (
     <Page>
-      <PageHeader title="Adapters" sub="Where Prior gets fills and signals, and how your agent reaches it." sample={isSample} />
+      <PageHeader title="Adapters" sub="Where Prior gets fills and signals, and how your agent reaches it." sample={isSample} preview={preview} />
       <div className="grid grid-cols-3 gap-4 max-[1100px]:grid-cols-2 max-[640px]:grid-cols-1">
         {data.map((a) => (
           <button
