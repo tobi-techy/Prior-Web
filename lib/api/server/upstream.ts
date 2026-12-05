@@ -6,10 +6,12 @@ import { cached, invalidateAll, type Entry } from "./cache";
 
 /**
  * Server-only access to the Prior API. Holds PRIOR_API_URL and PRIOR_API_KEY, which never leave the server.
- * Node's fetch (undici) keeps connections alive by default, so repeated calls reuse sockets.
+ * Uses the platform's global fetch: Node's (undici) keeps sockets alive by default, and Cloudflare
+ * Workers pool upstream connections themselves. Everything is read from process.env per call, never
+ * at module load: on Workers, vars and secrets populate process.env (nodejs_compat) only per request.
  */
-const GET_TIMEOUT_MS = Number(process.env.PRIOR_API_TIMEOUT_MS) || 30_000;
-const POST_TIMEOUT_MS = Number(process.env.PRIOR_API_POST_TIMEOUT_MS) || 15_000;
+const timeoutMs = (method: "GET" | "POST") =>
+  method === "GET" ? Number(process.env.PRIOR_API_TIMEOUT_MS) || 30_000 : Number(process.env.PRIOR_API_POST_TIMEOUT_MS) || 15_000;
 const RETRIES = 2;
 const RETRYABLE = new Set([502, 503, 504]);
 
@@ -34,7 +36,7 @@ export async function upstream(path: string, init: { method?: "GET" | "POST"; bo
   const attempts = method === "GET" ? RETRIES + 1 : 1;
   let last: unknown;
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const timeout = AbortSignal.timeout(method === "GET" ? GET_TIMEOUT_MS : POST_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(timeoutMs(method));
     const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
     try {
       const res = await fetch(`${config.url}${path}`, {

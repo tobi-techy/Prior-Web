@@ -36,7 +36,7 @@ In sample mode screens show a dashed **Sample data** chip. In live mode there is
 
 - The browser only calls `/api/prior/...` (`app/api/prior/[...path]/route.ts`). The proxy forwards an allowlist of paths (`lib/api/proxy/policy.ts`) with the server key and answers 404 for anything else, such as `/v1/mcp` or `POST /v1/cases`.
 - Reads go through a shared stale-while-revalidate cache on the server (`lib/api/server/cache.ts`): fresh answers are served as is, stale ones at once while one background call refreshes them, and concurrent misses share one upstream call. A successful write clears it. `/v1/keys` is never cached.
-- Each screen prefetches its data on the server (`components/data/prefetch.tsx`) with a 1.2 s budget, then SWR takes over in the browser (`lib/hooks/live.ts`, `lib/hooks/data.ts`). `instrumentation.ts` warms the cache at boot.
+- Each screen prefetches its data on the server (`components/data/prefetch.tsx`) with a 1.2 s budget, then SWR takes over in the browser (`lib/hooks/live.ts`, `lib/hooks/data.ts`). The first request to a server instance warms the cache for Overview, Cases and rules (`lib/api/server/warm.ts`); there is no boot hook, so this works the same on Node and on Workers.
 - Responses are validated with zod (`lib/api/schemas`) and mapped to screen types in `lib/api/map/*`.
 
 ## Tests

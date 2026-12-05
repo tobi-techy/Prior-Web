@@ -1,0 +1,10 @@
+# Packages allowed to run install scripts: workerd (local Workers runtime for wrangler), esbuild, sharp.
+# allowBuilds is read by pnpm 11+, onlyBuiltDependencies by pnpm 10 (CI).
+allowBuilds:
+  esbuild: true
+  sharp: true
+  workerd: true
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - workerd

@@ -1,6 +1,7 @@
 import "server-only";
 import { PriorApiError } from "../errors";
 import { call } from "../server/upstream";
+import { warmOnce } from "../server/warm";
 import { policyFor } from "./policy";
 
 const MAX_BODY = 64 * 1024;
@@ -14,6 +15,7 @@ const json = (status: number, body: unknown) =>
  * Never forwards browser headers (cookies, Authorization) upstream, and never echoes upstream headers back.
  */
 export async function proxy(req: Request, segments: string[]): Promise<Response> {
+  warmOnce();
   const method = req.method === "POST" ? "POST" : "GET";
   const path = `/${segments.map(encodeURIComponent).join("/")}`;
   const policy = policyFor(method, path);
