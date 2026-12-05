@@ -2,6 +2,13 @@ import { KeyCreatedSchema, KeyPageSchema, UsagePageSchema, type ApiKeyRow, type 
 import { watDay, watDayTime } from "@/lib/time";
 import type { ApiKey, UsageRow } from "@/lib/types";
 
+/** Who minted the key: the creating key's name, or the key id when the name is gone. */
+const creatorName = (made: ApiKeyRow["created_by"]): string | null => {
+  if (!made) return null;
+  if (made.cli) return "cli";
+  return made.name ?? made.key_id ?? null;
+};
+
 export const parseKeyPage = (json: unknown) => KeyPageSchema.parse(json);
 export const parseKeyCreated = (json: unknown) => KeyCreatedSchema.parse(json);
 export const parseUsagePage = (json: unknown) => UsagePageSchema.parse(json);
@@ -22,7 +29,7 @@ export function mapKey(k: ApiKeyRow, lastUsedDay: string | null): ApiKey {
     scopes: k.scopes,
     lastUsedMin: null,
     lastUsedAt: lastUsedDay,
-    createdBy: k.created_by ?? null,
+    createdBy: creatorName(k.created_by),
     created: watDay(k.created_at),
     expiresAt: k.expires_at ?? null,
     revoked: k.revoked_at ? watDayTime(k.revoked_at) : undefined,

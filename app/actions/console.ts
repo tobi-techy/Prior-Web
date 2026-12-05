@@ -72,7 +72,6 @@ export async function finishOnboarding(rawName: string): Promise<ActionResult<{ 
     const existing = await listAgents(account.id);
     const agent = existing[0] ?? (await createAgent(account.id, plainName(rawName, "My agent")));
     await writeTenant({ userId: session.user.id, accountId: account.id, activeAgentId: agent.id });
-    revalidatePath("/console", "layout");
     return { ok: true, data: { accountId: account.id, agentId: agent.id } };
   } catch (e) {
     return failure(e);

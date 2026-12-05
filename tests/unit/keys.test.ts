@@ -12,7 +12,7 @@ const row: ApiKeyRow = {
   scopes: ["record", "recall"],
   agent_id: "ag_1",
   kind: "user",
-  created_by: "usr_1",
+  created_by: { key_id: "key_0", name: "console session" },
   created_at: "2026-12-05T09:00:00Z",
   known_at: "2026-12-05T09:00:00Z",
   revoked_at: null,
@@ -38,8 +38,14 @@ describe("keys mapper", () => {
   });
 
   it("reads kind, creator and expiry off the row", () => {
-    expect(mapKey(row, null)).toMatchObject({ kind: "user", createdBy: "usr_1", expiresAt: null });
+    expect(mapKey(row, null)).toMatchObject({ kind: "user", createdBy: "console session", expiresAt: null });
     expect(mapKey({ ...row, kind: "session", expires_at: "2026-12-05T09:15:00Z" }, null)).toMatchObject({ kind: "session", expiresAt: "2026-12-05T09:15:00Z" });
+  });
+
+  it("names the key that minted another, and the cli when the cli did", () => {
+    expect(mapKey({ ...row, created_by: { key_id: "key_0" } }, null).createdBy).toBe("key_0");
+    expect(mapKey({ ...row, created_by: { cli: true } }, null).createdBy).toBe("cli");
+    expect(mapKey({ ...row, kind: null }, null).kind).toBe("user");
   });
 
   it("treats a key created before kind existed as a user key", () => {

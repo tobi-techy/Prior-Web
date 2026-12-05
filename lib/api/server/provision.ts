@@ -35,7 +35,12 @@ async function provisionFetch(path: string, init: { method: "GET" | "POST"; body
 
 /** POST /v1/provision/accounts. Idempotent on external_id, so a retried onboarding reuses the account. */
 export async function provisionAccount(input: { externalId: string; email: string | null; name: string | null }): Promise<ProvisionAccount> {
-  const body = await provisionFetch("/v1/provision/accounts", { method: "POST", body: { external_id: input.externalId, email: input.email, name: input.name } });
+  const email = input.email?.trim();
+  const name = input.name?.trim();
+  const body = await provisionFetch("/v1/provision/accounts", {
+    method: "POST",
+    body: { external_id: input.externalId, ...(email ? { email } : {}), ...(name ? { name } : {}) },
+  });
   return ProvisionAccountSchema.parse(body);
 }
 

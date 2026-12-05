@@ -8,7 +8,8 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
  * Needs an AUTH_MODE=multi console and nothing else: a prior serve bootstrapped with
  * PRIOR_BOOTSTRAP_SERVICE_KEY, a Postgres the console can reach, and a magic-link transport that
  * appends one JSON line {"to": "a@b.com", "url": "https://…/api/auth/magic-link/verify?…"} per mail
- * to E2E_MAILBOX. PRIOR_TEST_MULTI=1 is the switch: without it the file skips before reading anything,
+ * to E2E_MAILBOX (the console's EMAIL_TRANSPORT=file sender writes one object per line, with the
+ * link in `text`). PRIOR_TEST_MULTI=1 is the switch: without it the file skips before reading anything,
  * so the single-mode run never depends on multi-tenant infrastructure.
  */
 const ENABLED = process.env.PRIOR_TEST_MULTI === "1";
@@ -17,9 +18,15 @@ const MAILBOX = process.env.E2E_MAILBOX ?? "";
 const ready = ENABLED && BASE.length > 0 && MAILBOX.length > 0;
 
 // Any Prior token, of any kind. It may appear in a page only as the one-time create response.
-const TOKEN = /\bpr_(?:test|live|ses|svc|user|boot)_[0-9a-f]{6,}/;
+const TOKEN = /\bpr_(?:test|live|ses|svc|user|boot)_[A-Za-z0-9_-]{20,}/;
 
 const uniq = () => Math.random().toString(36).slice(2, 8);
+
+/** The first http(s) link in a mail body, without the trailing punctuation prose leaves on it. */
+function firstLink(body: string | undefined): string | undefined {
+  const match = body?.match(/https?:\/\/[^\s"'<>]+/);
+  return match ? match[0].replace(/[.,;)]+$/, "").replace(/&amp;/g, "&") : undefined;
+}
 
 /** The verification link for one address, from the transport's mailbox file. */
 async function linkFor(email: string, timeoutMs = 20_000): Promise<string> {
@@ -29,9 +36,9 @@ async function linkFor(email: string, timeoutMs = 20_000): Promise<string> {
       const lines = readFileSync(MAILBOX, "utf8").split("\n").filter(Boolean);
       for (const line of [...lines].reverse()) {
         try {
-          const mail = JSON.parse(line) as { to?: string; email?: string; url?: string; link?: string };
+          const mail = JSON.parse(line) as { to?: string; email?: string; url?: string; link?: string; text?: string; html?: string };
           const to = mail.to ?? mail.email;
-          const url = mail.url ?? mail.link;
+          const url = mail.url ?? mail.link ?? firstLink(mail.text) ?? firstLink(mail.html);
           if (to === email && url) return url;
         } catch {}
       }
@@ -69,7 +76,10 @@ async function leakedBodies(w: Watched): Promise<string[]> {
 
 /** Sign in by magic link, then run step 1 of onboarding. Returns once the key step is on screen. */
 async function signUp(page: Page, email: string, agentName: string) {
-  const asked = await page.request.post(`${BASE}/api/auth/sign-in/magic-link`, { data: { email, callbackURL: "/onboarding" } });
+  const asked = await page.request.post(`${BASE}/api/auth/sign-in/magic-link`, {
+    headers: { origin: BASE },
+    data: { email, callbackURL: "/onboarding" },
+  });
   expect(asked.ok(), `magic-link request for ${email}`).toBeTruthy();
   await page.goto(await linkFor(email));
   await expect(page).toHaveURL(/\/onboarding(?!\/ready)/, { timeout: 15_000 });
@@ -100,7 +110,7 @@ test.describe("console tenancy", () => {
     await signUp(pageA, a, agentA);
 
     // Step 2: the first key, shown once.
-    await pageA.getByRole("button", { name: /^Create test key$/ }).click();
+    await pageA.getByRole("button", { name: /^Create test key\b/ }).click();
     const shown = pageA.locator(".au-key__val");
     await expect(shown).toBeVisible({ timeout: 15_000 });
     const token = (await shown.textContent())?.trim() ?? "";
