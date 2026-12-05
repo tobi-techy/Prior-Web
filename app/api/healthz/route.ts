@@ -18,7 +18,7 @@ export async function GET() {
   const problems = envProblems();
   if (problems.length) return answer(503, { status: "misconfigured", mode: "live", problems, api: null });
 
-  const url = process.env.PRIOR_API_URL!.replace(/\/$/, "");
+  const url = (process.env.PRIOR_API_URL || process.env.NEXT_PUBLIC_PRIOR_API_URL)!.replace(/\/$/, "");
   const started = Date.now();
   try {
     const res = await fetch(`${url}/health`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
