@@ -1,84 +1,233 @@
 "use client";
 
-import { useState } from "react";
-import { OpBadge } from "@/components/ui/badge";
+import { useMemo, useState } from "react";
+import { OpBadge, type OpTone } from "@/components/ui/badge";
 import { Coin } from "@/components/ui/coin";
 import { Icon } from "@/components/ui/icon";
 import { Stat, StatStrip } from "@/components/ui/stat";
 import { LinkRow, OpTable } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
-import { CHECKBACK_STATS } from "@/lib/data/checkbacks";
+import { Term } from "@/components/ui/term";
+import { OUTCOME_HELP, OUTCOME_PLAIN } from "@/lib/data/checkbacks";
+import { pctS, usd } from "@/lib/evidence";
 import { useCheckBacks } from "@/lib/hooks/data";
 import { useConsole } from "@/lib/state/console-context";
+import type { CheckBack, CheckBackOutcome, Decision, TradeVenue } from "@/lib/types";
+import { useViewMode } from "@/lib/view-mode";
+import { Dropdown } from "./dropdown";
 import { Page, PageHeader } from "./page-header";
+import { ViewModeToggle } from "./view-mode-toggle";
 
 type F = "pending" | "settled" | "all";
+
+export const OUTCOME_TONE_CB: Record<CheckBackOutcome, OpTone> = { saved: "g", correct_take: "g", missed: "", bad_take: "r" };
+
+/** Status or outcome pill for a check-back. Blue = still checking back, amber = late. */
+export function CheckBackBadge({ c }: { c: CheckBack }) {
+  if (c.outcome) return <OpBadge tone={OUTCOME_TONE_CB[c.outcome]}>{OUTCOME_PLAIN[c.outcome]}</OpBadge>;
+  return <OpBadge tone={c.status === "Overdue" ? "a" : "b"}>{c.status}</OpBadge>;
+}
+
+/** Short "who decided" label: R-14, P-02, screen, or a neighbour case. */
+export function decidedShort(c: CheckBack, dev: boolean) {
+  const [kind, handle] = c.decidedBy.handle.split(":") as [string, string];
+  if (dev) return c.decidedBy.handle;
+  if (kind === "rule" || kind === "playbook") return handle;
+  if (kind === "screen") return "a screen";
+  return "a similar trade";
+}
+
+const verbFor = (d: Decision) => (d === "Skip" ? "Skipped" : d === "Sized down" ? "Bought less" : "Bought");
 
 /** Check-backs: Prior revisits every trade, skips included, and settles it against SOL. */
 export function CheckBacks() {
   const { data, isSample } = useCheckBacks();
   const { openPanel } = useConsole();
+  const { dev } = useViewMode();
   const [f, setF] = useState<F>("pending");
-  const rows = data.filter((c) => f === "all" || (f === "settled" ? c.status === "Settled" : c.status !== "Settled"));
+  const [decision, setDecision] = useState<"" | Decision>("");
+  const [outcome, setOutcome] = useState<"" | CheckBackOutcome>("");
+  const [venue, setVenue] = useState<"" | TradeVenue>("");
+  const [asc, setAsc] = useState(true);
+
+  const pending = data.filter((c) => c.status !== "Settled");
+  const settled = data.filter((c) => c.status === "Settled");
+  const sum = (xs: CheckBack[]) => xs.reduce((a, c) => a + c.effectUsd, 0);
+  const savedUsd = sum(settled.filter((c) => c.outcome === "saved"));
+  const missedUsd = sum(settled.filter((c) => c.outcome === "missed"));
+  const madeUsd = sum(settled.filter((c) => c.outcome === "correct_take"));
+  const lostUsd = sum(settled.filter((c) => c.outcome === "bad_take"));
+  const skips = settled.filter((c) => c.decision === "Skip");
+  const skipsRight = skips.filter((c) => c.outcome === "saved").length;
+  const next = [...pending].filter((c) => c.dueInMin > 0).sort((a, b) => a.dueInMin - b.dueInMin)[0];
+  const overdue = pending.filter((c) => c.status === "Overdue");
+
+  const rows = useMemo(
+    () =>
+      data
+        .filter((c) => f === "all" || (f === "settled" ? c.status === "Settled" : c.status !== "Settled"))
+        .filter((c) => !decision || c.decision === decision)
+        .filter((c) => !outcome || c.outcome === outcome)
+        .filter((c) => !venue || c.venue === venue)
+        .sort((a, b) => {
+          // Open check-backs first (overdue, then soonest due), then settled, most recent first.
+          const open = (c: CheckBack) => (c.status === "Settled" ? 1 : 0);
+          const d = open(a) - open(b) || (open(a) ? b.dueInMin - a.dueInMin : a.dueInMin - b.dueInMin);
+          return asc ? d : -d;
+        }),
+    [data, f, decision, outcome, venue, asc],
+  );
+  const filtered = decision || outcome || venue;
+
   return (
     <Page>
-      <PageHeader title="Check-backs" sub="Prior returns to every trade, including the ones it refused, and settles it against SOL." sample={isSample}>
-        <Tabs<F> variant="sans" label="Filter" value={f} onChange={setF} items={[{ id: "pending", label: "Pending" }, { id: "settled", label: "Settled" }, { id: "all", label: "All" }]} />
+      <PageHeader title="Check-backs" sub="Prior returns to every decision, including the trades it refused, and scores it against simply holding SOL." sample={isSample}>
+        <ViewModeToggle />
       </PageHeader>
+      <p className="mb-4 max-w-[860px] text-xl leading-7 font-medium tracking-[-0.3px] text-sub">
+        <b className="font-medium text-ink">{pending.length} pending</b>
+        {next ? (
+          <>
+            , next at <b className="font-mono font-medium text-ink">{next.dueAt.replace(/^\w+ \d+ \w+ /, "")}</b>
+          </>
+        ) : null}
+        . Settled skips <b className="font-medium text-ink">saved {usd(savedUsd, false)}</b> and missed <b className="font-medium text-ink">{usd(Math.abs(missedUsd), false)}</b>; trades made{" "}
+        <b className="font-medium text-ink">{usd(madeUsd, false)}</b> and lost <b className="font-medium text-ink">{usd(Math.abs(lostUsd), false)}</b>.
+      </p>
       <StatStrip label="Check-backs at a glance" className="mb-4">
-        {CHECKBACK_STATS.map((s) => (
-          <Stat key={s.label} size="sm" label={s.label} value={s.value} context={s.note} />
-        ))}
+        <Stat size="sm" label="Pending" value={pending.length} context={next ? `next ${next.due}` : "none due"} />
+        <Stat size="sm" label="Settled" value={settled.length} context={`${skips.length} skips, ${settled.length - skips.length} trades`} />
+        <Stat size="sm" label="Skips proved right" value={`${skipsRight} of ${skips.length}`} tone="win" context={`${skips.length - skipsRight} runner missed, ${usd(Math.abs(missedUsd), false)}`} />
+        <Stat size="sm" label="Overdue" value={overdue.length} tone={overdue.length ? "warn" : undefined} context={overdue.length ? "price source retrying" : "all on time"} />
       </StatStrip>
+
+      <div className="mb-2.5 flex flex-wrap items-center gap-2">
+        <Tabs<F>
+          variant="sans"
+          label="Status"
+          value={f}
+          onChange={setF}
+          items={[
+            { id: "pending", label: `Pending · ${pending.length}` },
+            { id: "settled", label: `Settled · ${settled.length}` },
+            { id: "all", label: `All · ${data.length}` },
+          ]}
+        />
+        <Dropdown<"" | Decision>
+          menuLabel="Decision"
+          label={decision || "Any decision"}
+          value={decision}
+          onChange={setDecision}
+          options={[
+            { id: "", label: "Any decision" },
+            { id: "Buy", label: "Buy" },
+            { id: "Skip", label: "Skip" },
+            { id: "Sized down", label: "Sized down" },
+          ]}
+        />
+        <Dropdown<"" | CheckBackOutcome>
+          menuLabel="Outcome"
+          label={outcome ? OUTCOME_PLAIN[outcome] : "Any outcome"}
+          value={outcome}
+          onChange={setOutcome}
+          options={[{ id: "", label: "Any outcome" }, ...(Object.keys(OUTCOME_PLAIN) as CheckBackOutcome[]).map((o) => ({ id: o, label: OUTCOME_PLAIN[o] }))]}
+        />
+        <Dropdown<"" | TradeVenue>
+          menuLabel="Venue"
+          label={venue || "Any venue"}
+          value={venue}
+          onChange={setVenue}
+          options={[{ id: "", label: "Any venue" }, ...(["Jupiter", "Raydium", "Pump.fun", "Meteora"] as TradeVenue[]).map((v) => ({ id: v, label: v }))]}
+        />
+        {filtered ? (
+          <button type="button" className="text-xs text-sub underline underline-offset-2 hover:text-ink" onClick={() => (setDecision(""), setOutcome(""), setVenue(""))}>
+            Clear filters
+          </button>
+        ) : null}
+        <button type="button" className="ml-auto inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-sub hover:text-ink" onClick={() => setAsc((a) => !a)} aria-label={`Sorted by due, ${asc ? "soonest" : "latest"} first. Click to flip.`}>
+          <Icon name="sort" size={14} />
+          Sorted by due · {asc ? "overdue and soonest first, then latest settled" : "reversed"}
+        </button>
+      </div>
+
       <OpTable>
         <thead>
           <tr>
             <th>Trade</th>
-            <th>Decision</th>
-            <th className="max-[900px]:hidden">Case</th>
-            <th className="n">Horizon</th>
-            <th className="max-[900px]:hidden">Progress</th>
+            <th>What Prior did</th>
+            <th className="n">
+              <Term k="horizon">Horizon</Term>
+            </th>
+            <th className="max-[1100px]:hidden">Progress</th>
             <th className="n">Due</th>
-            <th>Status</th>
-            <th className="n">Result</th>
+            <th className="n">
+              <Term k="excess" align="right">
+                vs SOL
+              </Term>
+            </th>
+            <th>Outcome</th>
+            <th className="n">Effect</th>
             <th aria-label="Open" />
           </tr>
         </thead>
         <tbody>
           {rows.map((c) => (
-            <LinkRow key={c.id} onOpen={() => openPanel("case", c.caseId.length > 10 ? c.caseId : "case_8f3a21")} aria-label={`Open ${c.token} check-back`}>
+            <LinkRow key={c.id} onOpen={() => openPanel("checkback", c.id)} aria-label={`Open ${c.token} check-back`}>
               <td>
                 <span className="flex items-center gap-2.5">
                   <Coin coin={c.coin} />
                   <span>
-                    <b className="font-medium text-ink">{c.token}</b>
-                    <small className="block font-mono text-xs leading-4 text-sub">{c.id}</small>
+                    <b className="font-medium text-ink">${c.token}</b>
+                    <small className="block text-xs leading-4 text-sub">
+                      {c.venue} · {c.side} <span className="font-mono">${c.sizeUsd}</span>
+                    </small>
                   </span>
                 </span>
               </td>
-              <td>{c.decision}</td>
-              <td className="max-[900px]:hidden">
-                <span className="font-mono text-xs">{c.caseId}</span>
+              <td>
+                <span className="text-ink">{verbFor(c.decision)}</span>
+                <small className={`block text-xs leading-4 text-sub ${dev ? "font-mono" : ""}`}>by {decidedShort(c, dev)}</small>
               </td>
               <td className="n">{c.horizon}</td>
-              <td className="max-[900px]:hidden">
-                <span className="mr-2 inline-block h-1 w-[72px] overflow-hidden rounded-sm bg-ln align-middle">
-                  <i className={`block h-full ${c.status === "Overdue" ? "bg-warn" : c.status === "Settled" ? "bg-ink" : "bg-check"}`} style={{ width: `${c.progress}%` }} />
+              <td className="max-[1100px]:hidden">
+                <span className="mr-2 inline-block h-1 w-[64px] overflow-hidden rounded-sm bg-ln align-middle">
+                  <i className={`block h-full ${c.status === "Overdue" ? "bg-warn" : c.status === "Settled" ? "bg-sub" : "bg-check"}`} style={{ width: `${c.progress}%` }} />
                 </span>
                 <span className="font-mono text-xs">{c.progress}%</span>
               </td>
-              <td className="n">{c.due}</td>
-              <td>
-                <OpBadge tone={c.status === "Overdue" ? "a" : c.status === "Settled" ? "" : "b"}>{c.status}</OpBadge>
+              <td className={`n ${c.status === "Overdue" ? "text-warn" : ""}`}>{c.due}</td>
+              <td className="n">
+                <span className={c.status === "Settled" ? "text-ink" : "text-sub"}>{pctS(c.excessPct)}</span>
+                {c.status !== "Settled" ? <small className="block text-[11px] leading-3 text-sub">so far</small> : null}
               </td>
-              <td className={`n ${c.result?.startsWith("+") ? "text-win" : ""}`}>{c.result ?? "—"}</td>
+              <td>
+                <CheckBackBadge c={c} />
+              </td>
+              <td className={`n ${c.status !== "Settled" ? "text-sub" : c.effectUsd > 0 ? "text-win" : c.effectUsd < 0 ? "text-loss" : ""}`}>{usd(c.effectUsd)}</td>
               <td className="w-8 text-right text-sub">
                 <Icon name="right" />
               </td>
             </LinkRow>
           ))}
+          {!rows.length ? (
+            <tr>
+              <td colSpan={9} className="py-8 text-center text-sub">
+                No check-backs match these filters.
+              </td>
+            </tr>
+          ) : null}
         </tbody>
       </OpTable>
+      <dl className="mt-3 grid grid-cols-4 gap-4 text-xs leading-4 text-sub max-[900px]:grid-cols-2" aria-label="What the outcomes mean">
+        {(Object.keys(OUTCOME_PLAIN) as CheckBackOutcome[]).map((o) => (
+          <div key={o}>
+            <dt className="mb-1">
+              <OpBadge tone={OUTCOME_TONE_CB[o]}>{OUTCOME_PLAIN[o]}</OpBadge>
+            </dt>
+            <dd>{OUTCOME_HELP[o]}</dd>
+          </div>
+        ))}
+      </dl>
     </Page>
   );
 }
