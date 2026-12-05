@@ -5,7 +5,7 @@
  */
 import { z } from "zod";
 
-const ts = z.string(); // ISO-8601 UTC, e.g. 2026-11-30T00:00:00Z
+const ts = z.string(); // ISO-8601 UTC from prior.checklist.time.format_utc, e.g. 2026-11-30T00:00:00Z
 const num = z.number();
 const nnum = z.number().nullable();
 

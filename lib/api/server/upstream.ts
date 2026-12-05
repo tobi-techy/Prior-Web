@@ -1,13 +1,15 @@
 import "server-only";
 import { errorFrom, PriorApiError } from "../errors";
+import { policyFor } from "../proxy/policy";
 import type { Transport } from "../transport";
+import { cached, invalidateAll, type Entry } from "./cache";
 
 /**
  * Server-only access to the Prior API. Holds PRIOR_API_URL and PRIOR_API_KEY, which never leave the server.
  * Node's fetch (undici) keeps connections alive by default, so repeated calls reuse sockets.
  */
-const GET_TIMEOUT_MS = Number(process.env.PRIOR_API_TIMEOUT_MS ?? 6000);
-const POST_TIMEOUT_MS = Number(process.env.PRIOR_API_POST_TIMEOUT_MS ?? 15000);
+const GET_TIMEOUT_MS = Number(process.env.PRIOR_API_TIMEOUT_MS) || 30_000;
+const POST_TIMEOUT_MS = Number(process.env.PRIOR_API_POST_TIMEOUT_MS) || 15_000;
 const RETRIES = 2;
 const RETRYABLE = new Set([502, 503, 504]);
 
@@ -18,10 +20,12 @@ export function upstreamConfig(): { url: string; key: string } | null {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const isTimeout = (e: unknown) => e instanceof DOMException && (e.name === "TimeoutError" || e.name === "AbortError");
 
 /**
- * One call upstream with a timeout and, for GETs only, up to two retries on network errors and 502/503/504.
- * Returns the raw Response; throws PriorApiError for config, network and timeout failures.
+ * One call upstream with a timeout. GETs retry up to twice on a refused or reset connection and on
+ * 502/503/504; a timeout is not retried, since a slow endpoint would only be asked again.
+ * Throws PriorApiError for config, network and timeout failures.
  */
 export async function upstream(path: string, init: { method?: "GET" | "POST"; body?: string; signal?: AbortSignal } = {}): Promise<Response> {
   const config = upstreamConfig();
@@ -51,18 +55,41 @@ export async function upstream(path: string, init: { method?: "GET" | "POST"; bo
       return res;
     } catch (e) {
       last = e;
-      if (init.signal?.aborted) break;
+      if (init.signal?.aborted || isTimeout(e)) break;
       if (attempt < attempts - 1) await sleep(150 * (attempt + 1));
     }
   }
-  const timedOut = last instanceof DOMException && (last.name === "TimeoutError" || last.name === "AbortError");
-  throw new PriorApiError(timedOut ? 504 : 502, timedOut ? "upstream_timeout" : "upstream_unreachable", timedOut ? "Prior API timed out" : "Prior API is unreachable");
+  if (isTimeout(last)) throw new PriorApiError(504, "upstream_timeout", "Prior API timed out");
+  throw new PriorApiError(502, "upstream_unreachable", "Prior API is unreachable");
+}
+
+async function toEntry(res: Response): Promise<Entry> {
+  return { status: res.status, contentType: res.headers.get("content-type") ?? "application/json", body: await res.text(), at: Date.now() };
+}
+
+/**
+ * A read (path with query) through the shared server cache, or a write straight through.
+ * A successful write clears cached reads, since approve, revoke and create change what they show.
+ */
+export async function call(path: string, init: { method?: "GET" | "POST"; body?: string; signal?: AbortSignal } = {}): Promise<Entry> {
+  const method = init.method ?? "GET";
+  if (method === "POST") {
+    const entry = await toEntry(await upstream(path, init));
+    if (entry.status < 300) invalidateAll();
+    return entry;
+  }
+  const freshMs = policyFor("GET", path.split("?")[0]!)?.freshMs ?? 0;
+  // A shared read is not tied to one viewer's request, so their abort does not cancel it for others.
+  return cached(path, freshMs, async () => toEntry(await upstream(path, freshMs > 0 ? {} : { signal: init.signal })));
 }
 
 /** Server transport for React Server Components: same contract as the browser one, no proxy hop. */
 export const serverTransport: Transport = async (path, init) => {
-  const res = await upstream(path, { method: init?.method, body: init?.body !== undefined ? JSON.stringify(init.body) : undefined, signal: init?.signal });
-  const body = await res.json().catch(() => null);
-  if (!res.ok) throw errorFrom(res.status, body);
+  const entry = await call(path, { method: init?.method, body: init?.body !== undefined ? JSON.stringify(init.body) : undefined, signal: init?.signal });
+  let body: unknown = null;
+  try {
+    body = JSON.parse(entry.body);
+  } catch {}
+  if (entry.status >= 300) throw errorFrom(entry.status, body);
   return body;
 };

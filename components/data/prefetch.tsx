@@ -6,14 +6,20 @@ import { isLive } from "@/lib/api/config";
 import { fetchKey } from "@/lib/api/resources";
 import { serverTransport } from "@/lib/api/server/upstream";
 
+/** How long the server waits for data before streaming the screen without it. */
+const BUDGET_MS = 1200;
+
+const withinBudget = <T,>(p: Promise<T>) =>
+  Promise.race([p, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("over budget")), BUDGET_MS))]);
+
 /**
  * Server prefetch for a screen: fetches its resources in parallel on the server and hands them to SWR
- * as fallback, so the first paint already has live data. A failed fetch is left out; the client hook
- * then retries and shows the error state.
+ * as fallback, so the first paint already has live data. A fetch that fails or is still running after
+ * BUDGET_MS is left out; the client hook then asks the proxy, which joins the call already in flight.
  */
 export async function Prefetch({ keys, children }: { keys: string[]; children: ReactNode }) {
   if (!isLive) return <>{children}</>;
-  const settled = await Promise.allSettled(keys.map((k) => fetchKey(k, serverTransport)));
+  const settled = await Promise.allSettled(keys.map((k) => withinBudget(fetchKey(k, serverTransport))));
   const fallback: Record<string, unknown> = {};
   settled.forEach((r, i) => {
     if (r.status === "fulfilled") fallback[keys[i]!] = r.value;
