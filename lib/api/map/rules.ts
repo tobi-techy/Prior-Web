@@ -66,11 +66,14 @@ export function ruleIndex(rules: ApiRule[]): RuleIndex {
   return { byVersion };
 }
 
+/** What the graph needs from a case: a label, the action and the day. Summary rows carry all three. */
+export type CaseBrief = Pick<ApiCase, "action" | "instrument" | "decided_at">;
+
 /**
  * Memory graph from rules and their evidence: one hub per fact a rule reads, one node per rule,
  * one node per evidence case (capped per rule so the force layout stays fast).
  */
-export function mapGraph(rules: ApiRule[], cases: Map<string, ApiCase>, perRule = 40): { nodes: GNode[]; edges: GEdge[] } {
+export function mapGraph(rules: ApiRule[], cases: Map<string, CaseBrief>, perRule = 40): { nodes: GNode[]; edges: GEdge[] } {
   const nodes: GNode[] = [];
   const edges: GEdge[] = [];
   const hubs = new Map<string, number>();

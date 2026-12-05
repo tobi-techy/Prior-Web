@@ -4,7 +4,7 @@ import type { CheckBack, CheckBackOutcome } from "@/lib/types";
 
 type Base = Omit<CheckBack, "dev" | "tokenMovePct" | "solMovePct" | "excessPct"> & { cutoff: string; evidence: string[] };
 
-const pct = (a: number, b: number) => Math.round(((b - a) / a) * 1000) / 10;
+const pct = (a: number | null, b: number | null) => (a == null || b == null || a === 0 ? null : Math.round(((b - a) / a) * 1000) / 10);
 const label: Record<CheckBackOutcome, string> = { saved: "dump_avoided", missed: "runner_missed", correct_take: "win", bad_take: "loss" };
 
 function cb(b: Base): CheckBack {
@@ -12,7 +12,7 @@ function cb(b: Base): CheckBack {
   const end = b.price.settle ?? b.price.now ?? b.price.decision;
   const tokenMovePct = pct(b.price.decision, end);
   const solMovePct = pct(b.sol.decision, b.sol.end);
-  const excessPct = Math.round((tokenMovePct - solMovePct) * 10) / 10;
+  const excessPct = tokenMovePct != null && solMovePct != null ? Math.round((tokenMovePct - solMovePct) * 10) / 10 : null;
   const decision = b.decision === "Skip" ? "skip" : b.decision === "Buy" ? "buy" : "buy_reduced";
   return {
     ...rest,
@@ -47,9 +47,9 @@ function cb(b: Base): CheckBack {
             settled_at: b.timeline.checked,
             price_at_decision: b.price.decision,
             price_at_settle: b.price.settle,
-            token_return: tokenMovePct / 100,
-            sol_return: solMovePct / 100,
-            excess: excessPct / 100,
+            token_return: tokenMovePct != null ? tokenMovePct / 100 : null,
+            sol_return: solMovePct != null ? solMovePct / 100 : null,
+            excess: excessPct != null ? excessPct / 100 : null,
             label: b.outcome ? label[b.outcome] : null,
             effect_usd: b.effectUsd,
           }
