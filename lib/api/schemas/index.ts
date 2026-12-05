@@ -105,6 +105,84 @@ export const CaseSchema = z.object({
 export const CasePageSchema = pageOf(CaseSchema);
 export const CheckBackPageSchema = pageOf(CheckBackSchema);
 
+/* GET /v1/cases?fields=summary (prior/api/routes/common.py case_summary) */
+export const CaseSummarySchema = z.object({
+  id: z.string(),
+  agent_id: z.string(),
+  subject_id: z.string().nullable(),
+  env: z.enum(["test", "live"]),
+  kind: z.enum(["spot", "prediction", "perp"]),
+  action: z.string(),
+  instrument: z.object({ chain: z.string(), mint: z.string(), symbol: z.string(), market_id: z.string().nullable(), venue: z.string().nullable() }),
+  decided_at: ts,
+  size: z.object({ quote_ccy: z.string(), quote_amount: num, leverage: nnum, probability: nnum }).nullable(),
+  warnings: z.array(z.string()),
+  synthetic: z.boolean(),
+  outcome: z
+    .union([
+      z.object({ status: z.literal("pending") }),
+      z.object({
+        status: z.string(),
+        label: z.string(),
+        pnl_usd: nnum,
+        pnl_pct: nnum,
+        counterfactual_pnl_usd: nnum,
+        settled_at: ts,
+        settled_by: z.string(),
+        disputed: z.boolean(),
+        excess_return_pct: nnum,
+        benchmark_return_pct: nnum,
+      }),
+    ])
+    .nullable(),
+});
+/** The paged summary list also carries `total`, the row count for the same sort and search. */
+export const CaseSummaryPageSchema = pageOf(CaseSummarySchema).extend({ total: num.nullable().optional() });
+
+/* GET /v1/checkbacks?view=joined (prior/api/routes/checkbacks.py _row) */
+export const CheckBackJoinedSchema = z.object({
+  id: z.string(),
+  case_id: z.string(),
+  horizon: z.string(),
+  deciding: z.boolean(),
+  status: z.enum(["pending", "settled", "failed"]),
+  due_at: ts,
+  known_at: ts,
+  attempts: num,
+  error: z.string().nullable(),
+  case: z.object({
+    action: z.string(),
+    kind: z.enum(["spot", "prediction", "perp"]),
+    size_usd: nnum,
+    subject_id: z.string().nullable(),
+    instrument: z.object({ symbol: z.string(), venue: z.string().nullable(), chain: z.string() }),
+    decided_at: ts,
+    seen_at: ts,
+    execution_status: z.string(),
+  }),
+  decided_by: z.union([
+    z.object({ kind: z.literal("rule"), rule_id: z.string(), handle: z.string(), version_id: z.string() }),
+    z.object({ kind: z.literal("agent") }),
+  ]),
+  price: z.object({ at_decision: nnum, at_check: nnum }),
+  sol: z.object({ at_decision: nnum, at_check: nnum }),
+  token_move_pct: nnum,
+  sol_move_pct: nnum,
+  excess_pct: nnum,
+  outcome: z.enum(["saved", "missed", "correct_take", "bad_take"]).nullable(),
+  effect_usd: nnum,
+});
+export const CheckBackJoinedPageSchema = pageOf(CheckBackJoinedSchema);
+
+/* GET /v1/whoami (prior/api/routes/whoami.py) */
+export const WhoAmISchema = z.object({
+  key: z.object({ id: z.string(), name: z.string(), prefix: z.string(), env: z.string(), scopes: z.array(z.string()) }),
+  agent: z.object({ id: z.string(), name: z.string(), created_at: ts.nullable(), cases: num, first_case_at: ts.nullable(), last_case_at: ts.nullable() }),
+  owner: z.object({ name: z.string().nullable(), email: z.string().nullable() }).nullable(),
+  plan: z.object({ id: z.string(), name: z.string() }),
+  server: z.object({ version: z.string(), as_of: ts }),
+});
+
 /* /overview */
 const metric = z.object({ value: num, previous: num, delta: num });
 export const OverviewSchema = z.object({
@@ -248,6 +326,24 @@ export const ReplaySchema = z.object({
   trace_id: z.string(),
 });
 
+/* GET /cases/{id}/similar: settled neighbours of one case, nearest first. */
+export const SimilarRowSchema = z.object({
+  case_id: z.string(),
+  symbol: z.string(),
+  similarity: num,
+  action: z.string(),
+  label: z.string().nullable(),
+  excess_return_pct: nnum,
+  settled_at: ts.nullable(),
+});
+export const SimilarPageSchema = pageOf(SimilarRowSchema);
+
+/* GET /cases/{id}/trace: the four phases of the recall that produced one case. */
+export const TraceSchema = z.object({
+  trace_id: z.string(),
+  steps: z.array(z.object({ at: ts, step: z.string(), ms: num, detail: z.string() })),
+});
+
 export type ApiHealth = z.infer<typeof HealthSchema>;
 export type ApiCase = z.infer<typeof CaseSchema>;
 export type ApiCheckBack = z.infer<typeof CheckBackSchema>;
@@ -260,3 +356,11 @@ export type ApiKeyCreated = z.infer<typeof KeyCreatedSchema>;
 export type ApiUsageRow = z.infer<typeof UsageRowSchema>;
 export type ApiRecall = z.infer<typeof RecallSchema>;
 export type ApiReplay = z.infer<typeof ReplaySchema>;
+export type ApiCaseSummary = z.infer<typeof CaseSummarySchema>;
+export type ApiCaseSummaryPage = z.infer<typeof CaseSummaryPageSchema>;
+export type ApiCheckBackJoined = z.infer<typeof CheckBackJoinedSchema>;
+export type ApiCheckBackJoinedPage = z.infer<typeof CheckBackJoinedPageSchema>;
+export type ApiWhoAmI = z.infer<typeof WhoAmISchema>;
+export type ApiSimilarRow = z.infer<typeof SimilarRowSchema>;
+export type ApiSimilarPage = z.infer<typeof SimilarPageSchema>;
+export type ApiTrace = z.infer<typeof TraceSchema>;

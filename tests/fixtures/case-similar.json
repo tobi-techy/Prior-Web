@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "action": "bet_yes",
+      "case_id": "case_with_00189b5a1259",
+      "excess_return_pct": 0.0,
+      "label": "resolved_yes",
+      "settled_at": "2026-12-05T09:31:26.031718Z",
+      "similarity": 1.0,
+      "symbol": "Up"
+    },
+    {
+      "action": "bet_yes",
+      "case_id": "case_with_00d0570d43b7",
+      "excess_return_pct": 0.0,
+      "label": "resolved_yes",
+      "settled_at": "2026-12-05T06:27:37.538872Z",
+      "similarity": 1.0,
+      "symbol": "Up"
+    },
+    {
+      "action": "bet_no",
+      "case_id": "case_with_014e3db1f685",
+      "excess_return_pct": 0.0,
+      "label": "resolved_yes",
+      "settled_at": "2026-12-05T07:25:57.450757Z",
+      "similarity": 1.0,
+      "symbol": "Up"
+    },
+    {
+      "action": "bet_yes",
+      "case_id": "case_with_03059984336a",
+      "excess_return_pct": 0.0,
+      "label": "resolved_yes",
+      "settled_at": "2026-12-05T07:07:39.467132Z",
+      "similarity": 1.0,
+      "symbol": "Up"
+    },
+    {
+      "action": "skip",
+      "case_id": "case_with_0332364658a6",
+      "excess_return_pct": 100.0,
+      "label": "resolved_yes",
+      "settled_at": "2026-12-05T03:46:58.501497Z",
+      "similarity": 1.0,
+      "symbol": "Up"
+    }
+  ],
+  "next_cursor": null,
+  "total": 1073,
+  "trace_id": "tr_750f9284552b4ac1b4d4aabf4e17b58b"
+}

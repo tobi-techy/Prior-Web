@@ -71,8 +71,8 @@ function CopyBtn({ text }: { text: string }) {
 export function CreateAgent() {
   const router = useRouter();
   const [step, setStep] = useState<Step>(1);
-  const [name, setName] = useState("Launch scout");
-  const [agentName, setAgentName] = useState("Launch scout");
+  const [name, setName] = useState("");
+  const [agentName, setAgentName] = useState("");
   const [keyName, setKeyName] = useState("first-key");
   const [env, setEnv] = useState<"test" | "live">("test");
   const [scopes, setScopes] = useState<("record" | "recall" | "read" | "admin")[]>(["record", "recall"]);
@@ -82,8 +82,7 @@ export function CreateAgent() {
   const [err, setErr] = useState("");
 
   const createAgent = async () => {
-    const wanted = name.trim();
-    if (!wanted) return;
+    const wanted = name.trim() || "My agent";
     setBusy(true);
     setErr("");
     const res = await finishOnboarding(wanted);
@@ -144,12 +143,12 @@ export function CreateAgent() {
               <label className="au-name" htmlFor="agent-name">
                 Name your agent
               </label>
-              <input className="au-input" id="agent-name" type="text" value={name} maxLength={40} autoComplete="off" onChange={(e) => setName(e.target.value)} />
+              <input className="au-input" id="agent-name" type="text" value={name} placeholder="My agent" maxLength={40} autoComplete="off" onChange={(e) => setName(e.target.value)} />
               <p className="au-hint">Default is &ldquo;My agent&rdquo;. You can rename it later.</p>
             </div>
             <div className="au-actions">
               <span />
-              <button type="button" className="au-btn au-btn--primary" disabled={busy || !name.trim()} onClick={() => void createAgent()}>
+              <button type="button" className="au-btn au-btn--primary" disabled={busy} onClick={() => void createAgent()}>
                 {busy ? "Creating agent…" : "Create agent"}
               </button>
             </div>

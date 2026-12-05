@@ -25,10 +25,12 @@ const segs = (path: string) => path.split("?")[0]!.split("/").filter(Boolean);
 const ok = (body: unknown, headers: Record<string, string> = {}) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json", ...headers } });
 
 beforeEach(() => {
+  vi.spyOn(console, "log").mockImplementation(() => {}); // request log lines (covered in production.test.ts)
   vi.stubEnv("PRIOR_API_URL", API);
   vi.stubEnv("PRIOR_API_KEY", KEY);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -42,6 +44,17 @@ describe("proxy", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(`${API}/v1/cases?limit=50&cursor=abc`);
     expect(new Headers(calls[0]!.init.headers).get("authorization")).toBe(`Bearer ${KEY}`);
+  });
+
+  it("forwards the case detail sub-routes and still refuses unlisted paths", async () => {
+    mockUpstream(() => ok({ items: [], next_cursor: null, trace_id: "tr_1" }));
+    const { proxy } = await load();
+    for (const path of ["/v1/cases/case_1/similar", "/v1/cases/case_1/trace", "/v1/cases/case_1/lineage"]) {
+      expect((await proxy(req(path), segs(path))).status).toBe(200);
+    }
+    const refused = await proxy(req("/v1/cases/case_1/forget"), segs("/v1/cases/case_1/forget"));
+    expect(refused.status).toBe(404);
+    expect(calls).toHaveLength(3);
   });
 
   it("never forwards browser credentials and never echoes the key or upstream headers", async () => {

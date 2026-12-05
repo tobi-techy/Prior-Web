@@ -12,7 +12,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Term } from "@/components/ui/term";
 import { OUTCOME_HELP, OUTCOME_PLAIN } from "@/lib/data/checkbacks";
 import { pctS, usd } from "@/lib/evidence";
-import { useCheckBacks } from "@/lib/hooks/data";
+import { useCheckBacks, type CheckBackLists } from "@/lib/hooks/data";
 import { useConsole } from "@/lib/state/console-context";
 import type { CheckBack, CheckBackOutcome, Decision, TradeVenue } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
@@ -45,24 +45,25 @@ const verbFor = (d: Decision) => (d === "Skip" ? "Skipped" : d === "Sized down" 
 /** Check-backs: Prior revisits every trade, skips included, and settles it against SOL. */
 export function CheckBacks() {
   const r = useCheckBacks();
-  return <Gate r={r} title="Check-backs">{(data) => <CheckBacksView data={data} isSample={r.isSample} />}</Gate>;
+  return <Gate r={r} title="Check-backs">{(lists) => <CheckBacksView lists={lists} isSample={r.isSample} />}</Gate>;
 }
 
-function CheckBacksView({ data, isSample }: { data: CheckBack[]; isSample: boolean }) {
+function CheckBacksView({ lists, isSample }: { lists: CheckBackLists; isSample: boolean }) {
   const { openPanel } = useConsole();
   const scroller = useViewScroller();
   const { dev } = useViewMode();
-  const [f, setF] = useState<F>(() => (data.some((c) => c.status !== "Settled") ? "pending" : "all"));
+  const [f, setF] = useState<F>(() => (lists.pending.length ? "pending" : "all"));
   const [decision, setDecision] = useState<"" | Decision>("");
   const [outcome, setOutcome] = useState<"" | CheckBackOutcome>("");
   const [venue, setVenue] = useState<"" | TradeVenue | string>("");
+  const pending = lists.pending;
+  const settled = lists.settled;
+  const data = lists.all;
   const venues = useMemo(() => [...new Set(data.map((c) => c.venue))].sort(), [data]);
   const decisions = useMemo(() => [...new Set(data.map((c) => c.decision))], [data]);
-  const [asc, setAsc] = useState(true);
 
-  const pending = data.filter((c) => c.status !== "Settled");
-  const settled = data.filter((c) => c.status === "Settled");
-  const sum = (xs: CheckBack[]) => xs.reduce((a, c) => a + c.effectUsd, 0);
+  const sum = (xs: CheckBack[]) => xs.filter((c) => c.effectUsd != null).reduce((a, c) => a + (c.effectUsd as number), 0);
+  const unpriced = settled.filter((c) => c.effectUsd == null).length;
   const savedUsd = sum(settled.filter((c) => c.outcome === "saved"));
   const missedUsd = sum(settled.filter((c) => c.outcome === "missed"));
   const madeUsd = sum(settled.filter((c) => c.outcome === "correct_take"));
@@ -73,19 +74,13 @@ function CheckBacksView({ data, isSample }: { data: CheckBack[]; isSample: boole
   const overdue = pending.filter((c) => c.status === "Overdue");
 
   const rows = useMemo(
+    // The API orders each list; the tab picks between them and the filters narrow what it sent.
     () =>
-      data
-        .filter((c) => f === "all" || (f === "settled" ? c.status === "Settled" : c.status !== "Settled"))
+      (f === "settled" ? settled : f === "pending" ? pending : data)
         .filter((c) => !decision || c.decision === decision)
         .filter((c) => !outcome || c.outcome === outcome)
-        .filter((c) => !venue || c.venue === venue)
-        .sort((a, b) => {
-          // Open check-backs first (overdue, then soonest due), then settled, most recent first.
-          const open = (c: CheckBack) => (c.status === "Settled" ? 1 : 0);
-          const d = open(a) - open(b) || (open(a) ? b.dueInMin - a.dueInMin : a.dueInMin - b.dueInMin);
-          return asc ? d : -d;
-        }),
-    [data, f, decision, outcome, venue, asc],
+        .filter((c) => !venue || c.venue === venue),
+    [settled, pending, data, f, decision, outcome, venue],
   );
   const filtered = decision || outcome || venue;
 
@@ -103,6 +98,7 @@ function CheckBacksView({ data, isSample }: { data: CheckBack[]; isSample: boole
         ) : null}
         . Settled skips <b className="font-medium text-ink">saved {usd(savedUsd, false)}</b> and missed <b className="font-medium text-ink">{usd(Math.abs(missedUsd), false)}</b>; trades made{" "}
         <b className="font-medium text-ink">{usd(madeUsd, false)}</b> and lost <b className="font-medium text-ink">{usd(Math.abs(lostUsd), false)}</b>.
+        {unpriced ? ` ${unpriced} settled ${unpriced === 1 ? "row came" : "rows came"} back without a dollar effect and ${unpriced === 1 ? "is" : "are"} left out of these totals.` : null}
       </p>
       <StatStrip label="Check-backs at a glance" className="mb-4">
         <Stat size="sm" label="Pending" value={pending.length} context={next ? `next ${next.due}` : "none due"} />
@@ -149,10 +145,11 @@ function CheckBacksView({ data, isSample }: { data: CheckBack[]; isSample: boole
             Clear filters
           </button>
         ) : null}
-        <button type="button" className="ml-auto inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-sub hover:text-ink" onClick={() => setAsc((a) => !a)} aria-label={`Sorted by due, ${asc ? "soonest" : "latest"} first. Click to flip.`}>
+        <span className="ml-auto inline-flex items-center gap-1.5 text-xs whitespace-nowrap text-sub">
           <Icon name="sort" size={14} />
-          Sorted by due · {asc ? "overdue and soonest first, then latest settled" : "reversed"}
-        </button>
+          {f === "settled" ? "Most recently checked first, as the API returns them" : "Soonest due first, as the API returns them"}
+          {lists.more ? " · the first page the API sent" : ""}
+        </span>
       </div>
 
       <OpTable>
@@ -202,13 +199,13 @@ function CheckBacksView({ data, isSample }: { data: CheckBack[]; isSample: boole
               </td>
               <td className={`n ${c.status === "Overdue" ? "text-warn" : ""}`}>{c.due}</td>
               <td className="n">
-                <span className={c.status === "Settled" ? "text-ink" : "text-sub"}>{pctS(c.excessPct)}</span>
+                <span className={c.status === "Settled" ? "text-ink" : "text-sub"}>{c.excessPct == null ? "—" : pctS(c.excessPct)}</span>
                 {c.status !== "Settled" ? <small className="block text-[11px] leading-3 text-sub">so far</small> : null}
               </td>
               <td>
                 <CheckBackBadge c={c} />
               </td>
-              <td className={`n ${c.status !== "Settled" ? "text-sub" : c.effectUsd > 0 ? "text-win" : c.effectUsd < 0 ? "text-loss" : ""}`}>{usd(c.effectUsd)}</td>
+              <td className={`n ${c.status !== "Settled" || c.effectUsd == null ? "text-sub" : c.effectUsd > 0 ? "text-win" : c.effectUsd < 0 ? "text-loss" : ""}`}>{c.effectUsd == null ? "—" : usd(c.effectUsd)}</td>
               <td className="w-8 text-right text-sub">
                 <Icon name="right" />
               </td>

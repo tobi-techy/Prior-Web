@@ -19,8 +19,9 @@ const configured = (value: string | undefined) => (value ?? "").trim().length > 
 
 export async function resolveAccess(): Promise<Access> {
   if (!isMultiAuth()) {
-    if (!configured(process.env.PRIOR_API_URL) || !configured(process.env.PRIOR_API_KEY)) {
-      throw new PriorApiError(503, "not_configured", "PRIOR_API_URL and PRIOR_API_KEY are not set");
+    const url = process.env.PRIOR_API_URL || process.env.NEXT_PUBLIC_PRIOR_API_URL;
+    if (!configured(url) || !configured(process.env.PRIOR_API_KEY)) {
+      throw new PriorApiError(503, "not_configured", "PRIOR_API_URL (or NEXT_PUBLIC_PRIOR_API_URL) and PRIOR_API_KEY are not set");
     }
     return { mode: "single", token: process.env.PRIOR_API_KEY!, scope: "" };
   }

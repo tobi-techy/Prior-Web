@@ -3,7 +3,7 @@ import { AuthShell } from "@/components/auth/auth-shell";
 import { SignUpForm } from "@/components/auth/sign-up-form";
 import { githubEnabled, safeNextPath } from "@/lib/auth/mode";
 
-export const metadata: Metadata = { title: "Create your account · prior" };
+export const metadata: Metadata = { title: "Create your account" };
 
 export default async function SignUpPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;

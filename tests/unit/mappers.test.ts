@@ -1,22 +1,28 @@
 import { describe, expect, it } from "vitest";
-import { mapCase, mapCaseDetail, newestFirst, parseCasePage, parseReplay } from "@/lib/api/map/cases";
-import { decidingCheckBack, mapCheckBack, mapCheckBacks } from "@/lib/api/map/checkbacks";
+import { mapCase, mapCaseDetail, newestFirst, parseCasePage, parseCaseSummaryPage, parseReplay, parseSimilarPage } from "@/lib/api/map/cases";
+import { mapCheckBackJoined, parseCheckBackJoinedPage } from "@/lib/api/map/checkbacks";
 import { mapEval, parseEval } from "@/lib/api/map/evals";
 import { mapHealth, parseHealth } from "@/lib/api/map/health";
 import { lastUsedByKey, mapKey, mapUsage, parseKeyPage, parseUsagePage } from "@/lib/api/map/keys";
 import { mapOverview, parseOverview } from "@/lib/api/map/overview";
 import { mapGraph, mapRule, parseRulePage, ruleIndex } from "@/lib/api/map/rules";
 import { mapSubject, parseSubjectPage } from "@/lib/api/map/subjects";
+import { mapWhoAmI, parseWhoAmI } from "@/lib/api/map/whoami";
 import { RecallSchema } from "@/lib/api/schemas";
 import { fixture } from "./fixtures";
 
 const cases = parseCasePage(fixture("cases")).items;
+const summary = parseCaseSummaryPage(fixture("cases-summary"));
+const joined = parseCheckBackJoinedPage(fixture("checkbacks-joined")).items;
 const rules = parseRulePage(fixture("rules")).items;
 const index = ruleIndex(rules);
 
 describe("fixtures parse with the runtime schemas", () => {
   it.each([
     ["cases", parseCasePage],
+    ["cases-summary", parseCaseSummaryPage],
+    ["checkbacks-joined", parseCheckBackJoinedPage],
+    ["whoami", parseWhoAmI],
     ["rules", parseRulePage],
     ["subjects", parseSubjectPage],
     ["keys", parseKeyPage],
@@ -59,32 +65,117 @@ describe("cases", () => {
   });
 
   it("builds the case slide-over with replay and recalled rules", () => {
-    const d = mapCaseDetail(cases[0]!, parseReplay(fixture("replay")), index);
+    const d = mapCaseDetail(cases[0]!, parseReplay(fixture("replay")), index, null, null);
     expect(d.id).toBe(cases[0]!.id);
     expect(d.title).toMatch(/^Bought \$ACT on .* WAT\. [+−-]?\d/);
     expect(d.inputs.length).toBeGreaterThan(0);
     expect(d.inputs[0]!.signal).toBe("market_cap_usd");
-    expect(d.nearest).toEqual([]); // not in the API yet: empty, never sample
+    expect(d.nearest).toEqual([]); // no neighbour and no stored trace: empty, never sample
+    expect(d.trace).toEqual([]);
     expect(d.replay.command).toBe(`prior replay ${cases[0]!.id} --audit`);
+  });
+
+  it("reads the neighbours and the recall trace off the detail sub-routes", () => {
+    const similar = parseSimilarPage(fixture("case-similar"));
+    const trace = {
+      trace_id: "tr_case",
+      steps: [
+        { at: "2026-12-05T09:50:34.900000Z", step: "load_case", ms: 0.4, detail: "1 case read" },
+        { at: "2026-12-05T09:50:35.033624Z", step: "recall", ms: 3.1, detail: "0 rules, 5 neighbours" },
+      ],
+    };
+    const d = mapCaseDetail(cases[0]!, null, index, similar, trace);
+    expect(d.nearest.length).toBe(similar.items.length);
+    expect(d.similarCases).toBe(similar.items.length);
+    expect(d.nearest[0]!.caseId).toBe(similar.items[0]!.case_id);
+    expect(d.nearest[0]!.similarity).toBe(similar.items[0]!.similarity);
+    expect(d.nearest[0]!.decision).toBe("Bet yes");
+    expect(d.nearest[0]!.outcome).toBe("Resolved yes");
+    expect(d.nearest[0]!.excess).toMatch(/^[+−]?\d/);
+    expect(d.nearest[0]!.settled).toMatch(/^\d{1,2} \w{3} \d{2}:\d{2}$/);
+    expect(d.trace.length).toBe(2);
+    expect(d.trace[1]!.step).toBe("recall");
+  });
+
+  it("names a neighbour that has not settled instead of inventing an outcome", () => {
+    const d = mapCaseDetail(cases[0]!, null, index, parseSimilarPage({
+      items: [{ case_id: "case_x", symbol: "$BONK", similarity: 0.91, action: "buy", label: null, excess_return_pct: null, settled_at: null }],
+      next_cursor: null,
+    }), null);
+    expect(d.nearest[0]!.outcome).toBe("Checking back");
+    expect(d.nearest[0]!.excess).toBe("—");
+    expect(d.nearest[0]!.settled).toBe("—");
+  });
+});
+
+describe("cases list and summary rows", () => {
+  it("keeps the API's page total and reads the excess return the summary row carries", () => {
+    expect(summary.total).toBe(238);
+    expect(summary.items).toHaveLength(5);
+    const row = summary.items[0]!;
+    const mapped = mapCase(row);
+    expect(mapped.id).toBe(row.id);
+    expect(mapped.token).toBe(row.instrument.symbol);
+    const outcome = row.outcome && "excess_return_pct" in row.outcome ? row.outcome : null;
+    expect(mapped.excessPct).toBeCloseTo(outcome!.excess_return_pct!, 6);
+    expect(newestFirst(summary.items).map((c) => c.decided_at)).toEqual([...summary.items.map((c) => c.decided_at)].sort());
   });
 });
 
 describe("check-backs", () => {
-  it("joins each case with its deciding check-back", () => {
-    const c = cases[0]!;
-    const cb = decidingCheckBack(c)!;
-    expect(cb.horizon).toBe("24h");
-    const row = mapCheckBack(c, index, Date.parse("2026-12-05T00:00:00Z"))!;
-    expect(row.caseId).toBe(c.id);
-    expect(row.status).toBe("Settled");
-    expect(row.price.decision).toBe(c.snapshot.facts.price_usd);
-    expect(row.price.settle).toBe(cb.price_usd);
-    expect(row.excessPct).toBeCloseTo(row.tokenMovePct - row.solMovePct, 6);
-    expect(["correct_take", "bad_take"]).toContain(row.outcome);
+  it("reads the moves, the excess and the dollar effect straight from the joined row", () => {
+    const row = joined[0]!;
+    const cb = mapCheckBackJoined(row, Date.parse("2026-12-05T08:03:15Z"));
+    expect(cb.id).toBe(row.id);
+    expect(cb.caseId).toBe(row.case_id);
+    expect(cb.token).toBe(row.case.instrument.symbol.replace(/^\$/, ""));
+    expect(cb.price.decision).toBe(row.price.at_decision);
+    expect(cb.price.settle).toBe(row.status === "settled" ? row.price.at_check : null);
+    expect(cb.tokenMovePct).toBe(row.token_move_pct);
+    expect(cb.solMovePct).toBe(row.sol_move_pct);
+    expect(cb.excessPct).toBe(row.excess_pct);
+    expect(cb.effectUsd).toBe(row.effect_usd);
+    expect(cb.outcome).toBe(row.outcome);
+    expect(cb.sol.decision).toBe(row.sol.at_decision);
   });
 
-  it("returns one row per case that has a check-back", () => {
-    expect(mapCheckBacks(cases, index)).toHaveLength(cases.filter((c) => c.check_backs.length).length);
+  it("marks a settled row final and keeps the settle payload, but no recall trace", () => {
+    const settled = joined.find((r) => r.status === "settled")!;
+    const cb = mapCheckBackJoined(settled);
+    expect(cb.status).toBe("Settled");
+    expect(cb.progress).toBe(100);
+    expect(cb.timeline.checked).not.toBeNull();
+    expect(cb.dev.settle).not.toBeNull();
+    // A joined row carries no recall call: the console must not invent one.
+    expect(cb.dev.request).toBeNull();
+    expect(cb.dev.response).toBeNull();
+    expect(cb.dev.asOfCutoff).toBeNull();
+  });
+
+  it("reads a pending row as still checking back with no outcome", () => {
+    const pending = { ...joined[0]!, status: "pending" as const, due_at: "2026-12-06T00:00:00Z", known_at: null, outcome: null, effect_usd: null, excess_pct: null, token_move_pct: null, sol_move_pct: null };
+    const cb = mapCheckBackJoined(pending as unknown as typeof joined[number], Date.parse("2026-12-05T08:03:15Z"));
+    expect(cb.status).toBe("Checking back");
+    expect(cb.outcome).toBeNull();
+    expect(cb.effectUsd).toBeNull();
+    expect(cb.progress).toBeLessThan(100);
+    expect(cb.dev.settle).toBeNull();
+  });
+});
+
+describe("whoami", () => {
+  it("names the key's agent, the plan and the server that answered, and never the key", () => {
+    const w = parseWhoAmI(fixture("whoami"));
+    const a = mapWhoAmI(w);
+    expect(a.agentName).toBe(w.agent.name);
+    expect(a.agentCases).toBe(w.agent.cases);
+    expect(a.keyPrefix).toBe(w.key.prefix);
+    expect(a.env).toBe(w.key.env);
+    expect(a.planName).toBe(w.plan.name);
+    expect(a.serverVersion).toBe(w.server.version);
+    expect(a.asOf).toBe(w.server.as_of);
+    expect(a.ownerName).toBe(w.owner?.name ?? null);
+    expect(JSON.stringify(a)).not.toMatch(/pr_[a-z0-9]{20,}/);
   });
 });
 
@@ -101,7 +192,7 @@ describe("rules and memory graph", () => {
 
   it("indexes rule versions for recall lookups and draws a graph", () => {
     for (const v of rules[0]!.versions) expect(index.byVersion.get(v.id)?.handle).toBe(rules[0]!.handle);
-    const g = mapGraph(rules, new Map(cases.map((c) => [c.id, c])));
+    const g = mapGraph(rules, new Map(summary.items.map((c) => [c.id, c])));
     expect(g.nodes.some((n) => n.id === rules[0]!.handle)).toBe(true);
   });
 });
