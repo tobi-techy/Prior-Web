@@ -13,6 +13,8 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   devIndicators: false,
+  // `*.dev.tsx` pages (app/preview: screen states for screenshots) exist in `next dev` only.
+  pageExtensions: process.env.NODE_ENV === "development" ? ["dev.tsx", "tsx", "ts", "jsx", "js"] : ["tsx", "ts", "jsx", "js"],
   env: {
     NEXT_PUBLIC_PRIOR_DATA: dataMode,
     NEXT_PUBLIC_PRIOR_API_URL: process.env.NEXT_PUBLIC_PRIOR_API_URL ?? "",

@@ -24,7 +24,7 @@ const TOKEN = /\bpr_(?:test|live|ses|svc|user|boot)_[A-Za-z0-9_-]{20,}/;
 async function enterAsGuest(page: Page): Promise<number> {
   await page.goto(`${BASE}/sign-in`);
   const started = Date.now();
-  await page.getByRole("button", { name: "Continue as guest" }).click();
+  await page.getByRole("button", { name: "Try it with a sample agent" }).click();
   await page.waitForURL("**/console/overview");
   return Date.now() - started;
 }
@@ -130,7 +130,7 @@ test("the banner's Sign in link leaves the guest console for the sign-in page", 
   await enterAsGuest(page);
   await page.getByRole("link", { name: "Sign in" }).first().click();
   await page.waitForURL("**/sign-in");
-  await expect(page.getByRole("button", { name: "Continue as guest" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try it with a sample agent" })).toBeVisible();
 });
 
 /** Opens the proposed rule's panel and approves it, waiting for the API's own confirmation. */
@@ -148,6 +148,6 @@ test("guest mode stays inert when it is switched off", async ({ browser }: { bro
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(`${process.env.E2E_GUEST_OFF_BASE_URL}/sign-in`);
-  await expect(page.getByRole("button", { name: "Continue as guest" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Try it with a sample agent" })).toHaveCount(0);
   await context.close();
 });
