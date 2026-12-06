@@ -1,4 +1,4 @@
-import { proofLabel, statusLabel, type ExecutionProof } from "@/lib/proof";
+import { explorerName, proofLabel, statusLabel, type ExecutionProof } from "@/lib/proof";
 
 const pct = (v: number | null, d = 2) => (v == null ? null : `${v.toFixed(d)}%`);
 const usd = (v: number | null) => (v == null ? null : `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`);
@@ -8,22 +8,25 @@ const usd = (v: number | null) => (v == null ? null : `$${v.toLocaleString("en-U
  * or the execution status in words (Paper, Failed) when nothing went on chain.
  * `proof` undefined or null means the response did not carry execution, so the cell says so plainly.
  */
-export function TxCell({ proof }: { proof: ExecutionProof | null | undefined }) {
+export function TxCell({ proof, synthetic }: { proof: ExecutionProof | null | undefined; synthetic?: boolean }) {
+  if (synthetic) return <span className="text-sub" title="Synthetic case: seeded demo data, so there is no transaction to verify.">—</span>;
   if (!proof) return <span className="text-sub" title="This list does not carry execution yet. Open the case for its proof.">—</span>;
-  if (proof.txSig && proof.explorerUrl)
+  if (proof.txSig && proof.explorerUrl) {
+    const on = explorerName(proof.explorerUrl);
     return (
       <a
         href={proof.explorerUrl}
         target="_blank"
         rel="noopener noreferrer"
         className="font-mono text-xs text-ink underline decoration-ln underline-offset-[3px] hover:decoration-ink"
-        title={`${proof.txSig} · View on Solscan`}
-        aria-label={`Transaction ${proofLabel(proof)}, view on Solscan`}
+        title={`${proof.txSig} · View on ${on}`}
+        aria-label={`Transaction ${proofLabel(proof)}, view on ${on}`}
         onClick={(e) => e.stopPropagation()}
       >
         {proofLabel(proof)}
       </a>
     );
+  }
   return <span className="text-sub">{statusLabel(proof.status)}</span>;
 }
 
@@ -54,7 +57,7 @@ export function TxProof({ proof }: { proof: ExecutionProof }) {
               </span>
               {proof.explorerUrl ? (
                 <a href={proof.explorerUrl} target="_blank" rel="noopener noreferrer" className="text-xs underline decoration-ln underline-offset-[3px] hover:decoration-ink">
-                  View on Solscan
+                  View on {explorerName(proof.explorerUrl)}
                 </a>
               ) : null}
             </>

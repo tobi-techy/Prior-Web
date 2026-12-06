@@ -10,10 +10,12 @@ import { key as resourceKey, CASE_SORTS, DEFAULT_CASE_SORT, type CaseSort } from
 import { watLong } from "@/lib/time";
 import { Badge } from "@/components/ui/badge";
 import { Coin } from "@/components/ui/coin";
+import { SyntheticChip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
 import { LinkRow, Table } from "@/components/ui/table";
 import { usd } from "@/lib/format";
+import { isDemoCase } from "@/lib/proof";
 import { useCasesList, type CasesPage } from "@/lib/hooks/data";
 import { useDebounced } from "@/lib/hooks/use-debounced";
 import { useConsole } from "@/lib/state/console-context";
@@ -152,7 +154,10 @@ function CasesView({
                       {c.needsReview ? <span className="rdot -mr-1" role="img" aria-label="Needs review" title="Needs review" /> : <span className="rdot invisible -mr-1" />}
                       <Coin coin={c.coin} />
                       <div>
-                        <b className="block leading-[18px] font-medium text-ink">${c.token}</b>
+                        <b className="inline-flex items-center gap-1.5 leading-[18px] font-medium text-ink">
+                          ${c.token}
+                          <SyntheticChip show={isDemoCase(c)} />
+                        </b>
                         <small className="block text-xs leading-4 text-sub">
                           {[c.subject, c.strategy].filter(Boolean).join(" · ")}
                         </small>
@@ -181,7 +186,7 @@ function CasesView({
                     </span>
                   </td>
                   <td>
-                    <TxCell proof={c.proof} />
+                    <TxCell proof={c.proof} synthetic={isDemoCase(c)} />
                   </td>
                   <td>
                     <span className="inline-flex items-center gap-1.5 [&>svg]:text-sub" title={isLive ? watLong(c.decidedAt) : `${c.decidedAt.slice(8, 10)} Dec ${c.seenAt} WAT`}>

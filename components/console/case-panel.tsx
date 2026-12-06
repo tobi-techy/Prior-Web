@@ -13,6 +13,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Coin, VenueLogo } from "@/components/ui/coin";
 import { Term } from "@/components/ui/term";
 import { API_SNIPPETS } from "@/lib/data/api-snippets";
+import { SyntheticChip } from "@/components/ui/chip";
 import { useConsole } from "@/lib/state/console-context";
 import { useGuest } from "@/lib/state/guest-context";
 import type { CaseDetail, DecisionInput } from "@/lib/types";
@@ -218,7 +219,14 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   </Kv>
                 ))}
               </div>
-              {detail.proof ? (
+              {detail.synthetic ? (
+                <div className="mt-3">
+                  <p className="lab mb-1.5">
+                    Execution <SyntheticChip show />
+                  </p>
+                  <p className="text-sub">This case is seeded demo data, so there is no on-chain execution to show.</p>
+                </div>
+              ) : detail.proof ? (
                 <div className="mt-3">
                   <p className="lab mb-1.5">Execution</p>
                   <TxProof proof={detail.proof} />
