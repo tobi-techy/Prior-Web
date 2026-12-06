@@ -1,18 +1,25 @@
 "use client";
 
+import { useFormStatus } from "react-dom";
 import { continueAsGuest } from "@/app/actions/guest";
 
-/** The third way in: a demo sandbox with no account, no email, and nothing to sign up for. */
+function Submit() {
+  const { pending } = useFormStatus();
+  return (
+    <button className="au-btn au-block" type="submit" disabled={pending}>
+      {pending ? "Opening the sample agent…" : "Try it with a sample agent"}
+    </button>
+  );
+}
+
+/** The third way in: a sandbox of the demo agent with no account and nothing to sign up for. */
 export function GuestButton() {
   return (
     <div className="au-guest">
-      <p className="au-or au-label">or</p>
       <form action={continueAsGuest}>
-        <button className="au-btn au-block" type="submit">
-          Continue as guest
-        </button>
+        <Submit />
       </form>
-      <p className="au-hint">Your own copy of the demo agent for an hour. Run recalls, open cases, approve rules.</p>
+      <p className="au-hint">Your own copy of a demo agent. No account needed, and it resets in an hour.</p>
     </div>
   );
 }

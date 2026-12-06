@@ -15,14 +15,11 @@ export const metadata: Metadata = { title: "Set up your agent" };
 export const dynamic = "force-dynamic";
 
 export default async function OnboardingPage() {
-  if (isMultiAuth()) {
-    const session = await getSession();
-    if (!session?.user) redirect("/sign-in");
-    const { readTenant } = await import("@/lib/api/server/tenant");
-    const tenant = await readTenant(session.user.id);
-    if (tenant?.accountId && tenant.activeAgentId) redirect("/console");
-  } else {
-    redirect("/console");
-  }
-  return <CreateAgent />;
+  if (!isMultiAuth()) redirect("/console");
+  const session = await getSession();
+  if (!session?.user) redirect("/sign-in");
+  const { readTenant } = await import("@/lib/api/server/tenant");
+  const tenant = await readTenant(session.user.id);
+  if (tenant?.accountId && tenant.activeAgentId) redirect("/console");
+  return <CreateAgent account={session.user.email || session.user.name || null} />;
 }

@@ -3,18 +3,20 @@
 /* eslint-disable @next/next/no-img-element -- small local venue logos */
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useCallback, useRef, useState } from "react";
-import { createNewAgent, revokeCachedSessionKeys, switchAgent } from "@/app/actions/console";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { createNewAgent, finishOnboarding, revokeCachedSessionKeys, switchAgent } from "@/app/actions/console";
 import { Icon } from "@/components/ui/icon";
 import { isLive } from "@/lib/api/config";
 import { Kbd } from "@/components/ui/kbd";
 import { AGENT_LIMIT } from "@/lib/agents";
 import { authClient } from "@/lib/auth/client";
+import { liveSetupDeps } from "@/lib/onboarding/client-deps";
 import { AGENTS } from "@/lib/data/agents";
 import { useWhoAmI } from "@/lib/hooks/data";
 import { DEV_NAV, NAV, type NavItem } from "@/lib/nav";
 import { useConsole } from "@/lib/state/console-context";
 import { useGuest } from "@/lib/state/guest-context";
+import { NewAgentDialog } from "./new-agent-dialog";
 import { useThemeMode } from "./theme-toggle";
 import { useDismiss } from "./use-dismiss";
 
@@ -52,13 +54,13 @@ function AgentSwitcher({ agents, activeAgentId, signedIn }: { agents: SidebarAge
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [adding, setAdding] = useState(false);
-  const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const triggerEl = useCallback(() => trigger.current, []);
   const close = useCallback(() => {
     setOpen(false);
-    setAdding(false);
     setErr("");
   }, []);
   useDismiss(ref, open, close);
@@ -81,21 +83,31 @@ function AgentSwitcher({ agents, activeAgentId, signedIn }: { agents: SidebarAge
     router.refresh();
   };
 
-  const create = async () => {
-    if (!name.trim()) return;
-    setBusy(true);
-    setErr("");
-    const res = await createNewAgent(name);
-    setBusy(false);
-    if (!res.ok) return setErr(res.error);
-    setName("");
+  // An account with no agent yet gets its first one the way setup makes it; otherwise one more.
+  const deps = useMemo(
+    () =>
+      liveSetupDeps(async (agentName) => {
+        const res = live ? await createNewAgent(agentName) : await finishOnboarding(agentName);
+        return res.ok ? { ok: true } : { ok: false, error: res.error };
+      }),
+    [live],
+  );
+  const startAdding = () => {
     close();
-    router.refresh();
+    setAdding(true);
   };
+  const stopAdding = useCallback(
+    (created: boolean) => {
+      setAdding(false);
+      if (created) router.refresh();
+    },
+    [router],
+  );
 
   return (
     <div ref={ref} className="relative">
       <button
+        ref={trigger}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -128,39 +140,16 @@ function AgentSwitcher({ agents, activeAgentId, signedIn }: { agents: SidebarAge
               ))}
           {live ? (
             <div className="p-1">
-              {adding ? (
-                <form
-                  className="flex flex-col gap-1.5"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void create();
-                  }}
-                >
-                  <input
-                    className="h-7 w-full rounded-md border border-ln bg-surface px-2 text-sm text-ink"
-                    aria-label="New agent name"
-                    placeholder="My agent"
-                    value={name}
-                    maxLength={40}
-                    autoFocus
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                  <button type="submit" className="btn w-full justify-center" disabled={busy || !name.trim()}>
-                    {busy ? "Creating…" : "Create agent"}
-                  </button>
-                </form>
-              ) : (
-                <button type="button" role="menuitem" className="btn w-full justify-center" disabled={full} title={full ? `One account holds ${AGENT_LIMIT} agents` : undefined} onClick={() => setAdding(true)}>
-                  + New agent
-                </button>
-              )}
-              {full && !adding ? <p className="px-1 pt-1 text-xs text-sub">{AGENT_LIMIT} of {AGENT_LIMIT} agents used</p> : null}
+              <button type="button" role="menuitem" className="btn w-full justify-center" disabled={full} title={full ? `One account holds ${AGENT_LIMIT} agents` : undefined} onClick={startAdding}>
+                + New agent
+              </button>
+              {full ? <p className="px-1 pt-1 text-xs text-sub">{AGENT_LIMIT} of {AGENT_LIMIT} agents used</p> : null}
             </div>
           ) : signedIn ? (
             <div className="p-1">
-              <Link href="/onboarding" className="btn w-full justify-center" onClick={close}>
+              <button type="button" role="menuitem" className="btn w-full justify-center" onClick={startAdding}>
                 + Create agent
-              </Link>
+              </button>
             </div>
           ) : null}
           {err ? (
@@ -176,6 +165,19 @@ function AgentSwitcher({ agents, activeAgentId, signedIn }: { agents: SidebarAge
             Usage
           </Link>
         </div>
+      ) : null}
+      {adding ? (
+        <NewAgentDialog
+          deps={deps}
+          context={live ? "another" : "first"}
+          onClose={stopAdding}
+          returnFocusTo={triggerEl}
+          onFinish={() => {
+            setAdding(false);
+            router.refresh();
+            router.push("/console/overview");
+          }}
+        />
       ) : null}
     </div>
   );

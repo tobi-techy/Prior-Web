@@ -84,8 +84,8 @@ async function signUp(page: Page, email: string, agentName: string) {
   await page.goto(await linkFor(email));
   await expect(page).toHaveURL(/\/onboarding(?!\/ready)/, { timeout: 15_000 });
   await page.getByLabel("Name your agent").fill(agentName);
-  await page.getByRole("button", { name: "Create agent" }).click();
-  await expect(page.getByRole("heading", { name: "Create your first key" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Create agent and key" }).click();
+  await expect(page.getByRole("heading", { name: `Your key for ${agentName}` })).toBeVisible({ timeout: 15_000 });
 }
 
 test.describe("console tenancy", () => {
@@ -109,8 +109,7 @@ test.describe("console tenancy", () => {
 
     await signUp(pageA, a, agentA);
 
-    // Step 2: the first key, shown once.
-    await pageA.getByRole("button", { name: /^Create test key\b/ }).click();
+    // Step 2: the first key is made with the defaults and shown once.
     const shown = pageA.locator(".au-key__val");
     await expect(shown).toBeVisible({ timeout: 15_000 });
     const token = (await shown.textContent())?.trim() ?? "";
@@ -118,7 +117,8 @@ test.describe("console tenancy", () => {
 
     // Step 3: the snippet is filled in with that key, and the console loads for the new agent.
     await expect(pageA).toHaveURL(/\/onboarding/);
-    await pageA.getByRole("button", { name: "Go to Overview" }).click();
+    await pageA.getByRole("button", { name: `I copied it, connect ${agentA}` }).click();
+    await pageA.getByRole("link", { name: "Skip, I'll connect later" }).click();
     await expect(pageA.locator('aside[aria-label="Console"]')).toBeVisible({ timeout: 20_000 });
     await expect(pageA.getByRole("button", { name: `Agent: ${agentA}` })).toBeVisible();
 
@@ -132,7 +132,8 @@ test.describe("console tenancy", () => {
     const pageB = await ctxB.newPage();
     const watchB = watch(pageB);
     await signUp(pageB, b, agentB);
-    await pageB.getByRole("button", { name: "Skip for now" }).click();
+    await pageB.getByRole("button", { name: `I copied it, connect ${agentB}` }).click();
+    await pageB.getByRole("link", { name: "Skip, I'll connect later" }).click();
     await expect(pageB.locator('aside[aria-label="Console"]')).toBeVisible({ timeout: 20_000 });
     await pageB.getByRole("button", { name: `Agent: ${agentB}` }).click();
     await expect(pageB.getByRole("menu")).toBeVisible();
