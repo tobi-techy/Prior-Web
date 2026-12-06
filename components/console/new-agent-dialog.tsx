@@ -33,7 +33,8 @@ export function Dialog({
     if (!mounted) return;
     const opener = document.activeElement !== document.body ? document.activeElement : (returnFocusTo?.() ?? null);
     const root = card.current;
-    const first = root?.querySelector<HTMLElement>("[autofocus]") ?? root?.querySelector<HTMLElement>(FOCUSABLE);
+    // React applies autoFocus without the attribute, so the first field wins, then the first control.
+    const first = root?.querySelector<HTMLElement>("input:not([disabled]), textarea") ?? root?.querySelector<HTMLElement>(FOCUSABLE);
     first?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
