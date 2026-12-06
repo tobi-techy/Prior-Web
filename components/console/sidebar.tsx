@@ -12,7 +12,7 @@ import { AGENT_LIMIT } from "@/lib/agents";
 import { authClient } from "@/lib/auth/client";
 import { liveSetupDeps } from "@/lib/onboarding/client-deps";
 import { AGENTS } from "@/lib/data/agents";
-import { useWhoAmI } from "@/lib/hooks/data";
+import { useSetupProgress, useWhoAmI } from "@/lib/hooks/data";
 import { DEV_NAV, NAV, type NavItem } from "@/lib/nav";
 import { useConsole } from "@/lib/state/console-context";
 import { useGuest } from "@/lib/state/guest-context";
@@ -193,8 +193,8 @@ function AccountMenu({ user }: { user: SidebarUser | null }) {
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
   const who = useWhoAmI().data;
-  // Signed in: the account's own name. Single-mode live: the key's owner from GET /v1/whoami. A guest: "Guest". Sample: the demo name.
-  const name = user?.name || user?.email || (guest ? "Guest" : isLive ? (who ? (who.ownerName ?? who.keyName) : "Account") : "Tobiloba Omotade");
+  // Signed in: the account's own name. Single-mode live: the key's owner from GET /v1/whoami. A guest: "Guest". Sample: a neutral label.
+  const name = user?.name || user?.email || (guest ? "Guest" : isLive ? (who ? (who.ownerName ?? who.keyName) : "Account") : "Sample account");
   const initials = name
     .split(/\s+/)
     .map((w) => w[0])
@@ -251,6 +251,7 @@ export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | n
   const close = useCallback(() => setAppearOpen(false), []);
   useDismiss(ref, appearOpen, close);
   const theme = useThemeMode();
+  const setup = useSetupProgress();
 
   return (
     <aside className="relative flex min-h-0 flex-col gap-0.5 border-r border-ln bg-[var(--side)] px-2.5 py-3" aria-label="Console">
@@ -281,10 +282,10 @@ export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | n
         <Link href="/console/setup" className="mb-1.5 flex h-8 w-full items-center gap-2 rounded-full border border-ln bg-surface px-2.5 font-medium text-ink" title="Getting started">
           <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden="true">
             <circle cx="8" cy="8" r="6" fill="none" stroke="var(--ln)" strokeWidth="2" />
-            <circle cx="8" cy="8" r="6" fill="none" stroke="var(--ink)" strokeWidth="2" strokeDasharray="18.85 37.7" />
+            <circle cx="8" cy="8" r="6" fill="none" stroke="var(--ink)" strokeWidth="2" strokeDasharray={`${(((setup.done ?? 0) / setup.total) * 37.7).toFixed(2)} 37.7`} />
           </svg>
           Getting started
-          <span className="ml-auto font-mono text-xs text-sub">2/4</span>
+          <span className="ml-auto font-mono text-xs text-sub">{setup.done == null ? "⋯" : `${setup.done}/${setup.total}`}</span>
         </Link>
         <a href="https://docs.prior.dev" target="_blank" rel="noopener noreferrer" className="flex h-[30px] items-center gap-2 rounded-md px-2 text-tx hover:bg-soft [&>svg]:text-sub">
           <Icon name="docs" />

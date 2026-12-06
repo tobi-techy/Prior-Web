@@ -1,11 +1,12 @@
-import { CasePageSchema, CaseSchema, CaseSummaryPageSchema, ReplaySchema, SimilarPageSchema, TraceSchema, type ApiCase, type ApiCaseSummary, type ApiReplay, type ApiSimilarPage, type ApiTrace } from "../schemas";
+import { CasePageSchema, CaseSchema, CaseSummaryPageSchema, ReplaySchema, SimilarPageSchema, TraceSchema, type ApiCase, type ApiCaseSummary, type ApiExecution, type ApiReplay, type ApiSimilarPage, type ApiTrace } from "../schemas";
 import type { RuleIndex } from "./rules";
 import { benchmarkReturnOf, coinKey, compare, conditionParts, decisionOf, excessReturnOf, factLabel, factValue, money, outcomeFromLabel, outcomeOf, pnlUsdOf, settledOutcome, signedPct, type CaseOutcome } from "./common";
 import { watDayTime, watLong } from "@/lib/time";
+import { proofOf } from "@/lib/proof";
 import type { Case, CaseDetail, DecisionInput } from "@/lib/types";
 
 /** A case as GET /v1/cases?fields=summary returns it, or the full case from GET /v1/cases/{id}. */
-export type CaseLike = Pick<ApiCaseSummary, "id" | "subject_id" | "kind" | "action" | "instrument" | "decided_at" | "size" | "warnings" | "synthetic"> & { outcome: CaseOutcome };
+export type CaseLike = Pick<ApiCaseSummary, "id" | "subject_id" | "kind" | "action" | "instrument" | "decided_at" | "size" | "warnings" | "synthetic"> & { outcome: CaseOutcome; execution?: ApiExecution | null };
 
 /** One Case row for the Cases table. */
 export function mapCase(c: CaseLike): Case {
@@ -29,6 +30,7 @@ export function mapCase(c: CaseLike): Case {
     pnlPct: o?.pnl_pct ?? null,
     excessPct: o ? excessReturnOf(o) : null,
     synthetic: c.synthetic,
+    proof: proofOf(c.execution),
   };
 }
 
@@ -136,7 +138,6 @@ export function mapCaseDetail(
       { label: "Instrument", value: `${c.instrument.symbol} · ${c.instrument.venue ?? c.instrument.chain}` },
       { label: "Kind", value: c.kind },
       ...(c.size ? [{ label: "Size", value: `${c.size.quote_amount} ${c.size.quote_ccy}` }] : []),
-      ...(c.execution ? [{ label: "Execution", value: c.execution.status.replace(/_/g, " ") }] : []),
     ],
     recalled: recalledRules.map((r) => ({ id: rules.byVersion.get(r.id)?.handle ?? r.id, text: rules.byVersion.get(r.id)?.text ?? "Rule version no longer listed", result: r.matched ? "Matched" : "Did not fire" })),
     similarCases: nearest.length,
@@ -170,6 +171,7 @@ export function mapCaseDetail(
       command: `prior replay ${c.id} --audit`,
     },
     json: c as unknown as Record<string, unknown>,
+    proof: proofOf(c.execution),
   };
 }
 

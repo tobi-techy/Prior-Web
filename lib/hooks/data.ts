@@ -21,7 +21,9 @@ import { mapOverview } from "@/lib/api/map/overview";
 import { mapGraph, mapRule, ruleIndex } from "@/lib/api/map/rules";
 import { mapSubject } from "@/lib/api/map/subjects";
 import { mapWhoAmI } from "@/lib/api/map/whoami";
-import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type OverviewRaw, type ReplayRaw, type RulesRaw, type SimilarRaw, type TraceRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched } from "@/lib/api/resources";
+import { mapPriceSources } from "@/lib/api/map/adapters";
+import { mapEvalRun, mapUsageSummary } from "@/lib/api/map/usage";
+import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type OverviewRaw, type ReplayRaw, type RulesRaw, type SimilarRaw, type TraceRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched, type AdaptersRaw, type EvalRunsRaw, type UsageSummaryRaw } from "@/lib/api/resources";
 import { AGENTS } from "@/lib/data/agents";
 import { CASES, caseDetailFor } from "@/lib/data/cases";
 import { CHECKBACKS } from "@/lib/data/checkbacks";
@@ -36,7 +38,7 @@ import { VENUES } from "@/lib/data/venues";
 import type { ApiCase } from "@/lib/api/schemas";
 import { useConsole } from "@/lib/state/console-context";
 import { asOfToIso } from "@/lib/time";
-import type { Account, ApiKey, Case, CaseDetail, CheckBack, EvalReport, HealthStatus, OverviewData, OverviewRange, Resource, Rule, Subject, UsageRow } from "@/lib/types";
+import type { Account, ApiKey, Case, CaseDetail, CheckBack, EvalReport, EvalRunRow, HealthStatus, OverviewData, OverviewRange, PriceSource, Resource, Rule, Subject, UsageRow, UsageSummary } from "@/lib/types";
 import { errorText, fetcher, SWR_DEFAULTS, useLive } from "./live";
 
 const sample = <T,>(data: T): Resource<T> => ({ data, isSample: true, loading: false, error: null });
@@ -63,6 +65,9 @@ const toKeys = (k: KeysData) => {
   return k.keys.map((row) => mapKey(row, used.get(row.id) ?? null));
 };
 const toUsage = (k: KeysData) => k.usage.map(mapUsage);
+const toSources = (rows: AdaptersRaw) => mapPriceSources(rows);
+const toEvalRuns = (rows: EvalRunsRaw) => rows.map(mapEvalRun);
+const toUsageSummary = (s: UsageSummaryRaw) => (s ? mapUsageSummary(s) : null);
 
 /** Sorts and filters bundled sample rows the way the API would, for sample mode only. A cutoff hides the rows decided after it, as the sample banner promises. */
 function sampleCases(sort: CaseSort, q: string, asOf: string): Case[] {
@@ -250,8 +255,53 @@ export function useHealth(): Resource<HealthStatus> {
   return isLive ? live : { data: undefined, isSample: true, loading: false, error: null };
 }
 
-/** Adapters has no matching endpoint (GET /v1/adapters lists price sources, not venues): sample in both modes, marked Preview when live. */
-export const useVenues = () => ({ data: VENUES, isSample: !isLive, preview: isLive });
+/** The venue catalogue (Jupiter, Phoenix, ...) is sample data only. No API route lists venues, so live mode shows none. */
+export const useVenues = () => ({ data: isLive ? [] : VENUES, isSample: !isLive });
+
+/** Price sources the check-backs read, from GET /v1/adapters, grouped by host. Live only. */
+export function usePriceSources(): Resource<PriceSource[]> {
+  const asOf = useAsOfIso();
+  const live = useMapped(isLive ? key.adapters(asOf) : null, toSources);
+  return isLive ? live : { data: undefined, isSample: true, loading: false, error: null };
+}
+
+/** Past eval runs from GET /v1/evals, newest first as the API sends them. Live only. */
+export function useEvalRuns(): Resource<EvalRunRow[]> {
+  const asOf = useAsOfIso();
+  const live = useMapped(isLive ? key.evalRuns(asOf) : null, toEvalRuns);
+  return isLive ? live : { data: undefined, isSample: true, loading: false, error: null };
+}
+
+/** This month's cases against the plan, from GET /v1/usage/summary. Null data means the API has no summary route yet. */
+export function useUsageSummary(): Resource<UsageSummary | null> {
+  const asOf = useAsOfIso();
+  const live = useMapped(isLive ? key.usageSummary(asOf) : null, toUsageSummary);
+  return isLive ? live : { data: undefined, isSample: true, loading: false, error: null };
+}
+
+export interface SetupProgress {
+  /** Steps done of `total`, or null while the answers are loading. */
+  done: number | null;
+  total: number;
+  keyReady: boolean;
+  firstCase: boolean;
+  firstCheckBack: boolean;
+}
+
+/**
+ * Getting-started progress. Live: the key works (whoami answered), the agent has a case (whoami
+ * cases), and a check-back has settled (GET /v1/checkbacks?status=settled). Sample: the demo's 2 of 4.
+ */
+export function useSetupProgress(): SetupProgress {
+  const who = useWhoAmI();
+  const settled = useLive<CheckBacksRaw>(isLive ? key.checkbacks("settled", "") : null, { dedupingInterval: 60_000 });
+  if (!isLive) return { done: 2, total: 4, keyReady: true, firstCase: true, firstCheckBack: false };
+  const keyReady = !!who.data;
+  const firstCase = (who.data?.agentCases ?? 0) > 0;
+  const firstCheckBack = (settled.data?.data.items.length ?? 0) > 0;
+  const loading = !who.data || !settled.data;
+  return { done: loading ? null : [keyReady, firstCase, firstCheckBack].filter(Boolean).length, total: 3, keyReady, firstCase, firstCheckBack };
+}
 
 /* ---------- slide-over panels ---------- */
 
@@ -264,7 +314,8 @@ export function useCaseDetail(id: string | null): Resource<CaseDetail> & { order
   const trace = useLive<TraceRaw>(isLive && id ? key.caseTrace(id) : null);
   const rules = useRawRules(!!id);
   const liveOrder = useCaseOrder(!!id);
-  const order = useMemo(() => liveOrder ?? CASES.map((x) => x.id), [liveOrder]);
+  // Live mode steps through the API's own order only; the sample ids never stand in while it loads.
+  const order = useMemo(() => (isLive ? (liveOrder ?? []) : CASES.map((x) => x.id)), [liveOrder]);
   const data = useMemo(() => {
     if (!isLive) {
       if (!id) return undefined;

@@ -7,7 +7,9 @@ import { copyText } from "@/components/ui/copy";
 import { Icon, type IconName } from "@/components/ui/icon";
 import { VenueLogo } from "@/components/ui/coin";
 import { useConsole } from "@/lib/state/console-context";
-import { useAgentName } from "@/lib/hooks/data";
+import Link from "next/link";
+import { isLive } from "@/lib/api/config";
+import { useAgentName, useSetupProgress } from "@/lib/hooks/data";
 
 const AGENT_PROMPT = "Install the prior Python SDK, run prior init --agent launch-scout, then call p.recall before each trade decision and p.record after it.";
 
@@ -33,8 +35,73 @@ function CheckRow({ icon, label, state }: { icon: IconName; label: string; state
   );
 }
 
-/** Setup: run one command, then this page confirms the agent is connected. */
+/** Setup: run one command, then this page confirms the agent is connected. Live mode reads real progress. */
 export function Setup() {
+  return isLive ? <LiveSetup /> : <SampleSetup />;
+}
+
+const slugOf = (name: string) => name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "my-agent";
+
+/**
+ * Live setup: every check comes from the API. The key works when GET /v1/whoami answers, the first case
+ * when whoami counts one, the first check-back when GET /v1/checkbacks?status=settled lists one.
+ */
+function LiveSetup() {
+  const agentName = useAgentName();
+  const p = useSetupProgress();
+  const [manual, setManual] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const slug = slugOf(agentName);
+  const prompt = `Install the prior Python SDK, run prior init --agent ${slug}, then call p.recall before each trade decision and p.record after it.`;
+  const loading = p.done == null;
+  const all = !loading && p.done === p.total;
+  const state = (ok: boolean, prev: boolean): "done" | "wait" | "next" => (ok ? "done" : prev ? "wait" : "next");
+
+  return (
+    <div className="stagger mx-auto max-w-[640px] py-10">
+      <h1 className="text-xl leading-7 font-medium tracking-[-0.3px] text-ink">Set up {agentName}</h1>
+      <p className="text-sub">Run one command. This page checks the Prior API for your first case and check-back.</p>
+      <div className="mt-9">
+        <Step n={1} done={p.firstCase} title="Run this in your project">
+          <CodeBlock label="Terminal" dots prompt code={`pip install prior && prior init --agent ${slug}`} />
+          <p className="mt-2 text-sub">Installs the SDK and writes your key to .env.</p>
+          <div className="mt-2.5 flex flex-wrap gap-[18px]">
+            <button type="button" className="lnk" onClick={() => (void copyText(prompt), setCopied(true), setTimeout(() => setCopied(false), 1500))}>
+              {copied ? "Copied" : "Copy a prompt for your coding agent"}
+            </button>
+            <button type="button" className="lnk" aria-expanded={manual} onClick={() => setManual((m) => !m)}>
+              Set up manually {manual ? "▴" : "▾"}
+            </button>
+          </div>
+          {manual ? <CodeBlock className="mt-3" label="Python" code={'from prior import Prior\np = Prior()\nctx = p.recall(snapshot=snap)\np.record(decision="buy", size_usd=50, recall=ctx)'} /> : null}
+        </Step>
+        <Step n={2} done={all} last title="Check it worked">
+          <div className="rounded-[10px] border border-ln">
+            <div className="border-b border-ln px-4 py-3.5">
+              <p className="flex items-center gap-2.5 font-medium text-ink">
+                <span className={`pulse ${all ? "is-g" : ""}`} />
+                {loading ? "Checking the Prior API" : all ? "Connected. A check-back has settled" : p.firstCase ? "First case recorded. Waiting for its first check-back" : "Listening for your first case"}
+              </p>
+              <p className="ml-[18px] text-sub">{loading ? "Reading your agent and check-backs." : p.done != null ? `${p.done} of ${p.total} steps done.` : ""}</p>
+            </div>
+            <CheckRow icon="key" label="API key ready" state={loading ? "wait" : state(p.keyReady, true)} />
+            <CheckRow icon="doc" label="First case recorded" state={loading ? "wait" : state(p.firstCase, p.keyReady)} />
+            <CheckRow icon="bell" label="First check-back settled" state={loading ? "wait" : state(p.firstCheckBack, p.firstCase)} />
+          </div>
+          {p.firstCase ? (
+            <div className="mt-3.5">
+              <Link href="/console/cases" className="btn btn-ink">
+                Open your cases
+              </Link>
+            </div>
+          ) : null}
+        </Step>
+      </div>
+    </div>
+  );
+}
+
+function SampleSetup() {
   const agentName = useAgentName();
   const { openPanel } = useConsole();
   const [sim, setSim] = useState(0);

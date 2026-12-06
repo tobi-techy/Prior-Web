@@ -6,7 +6,6 @@ import { Gate, ScreenSkeleton } from "@/components/data/screen-state";
 import { isLive } from "@/lib/api/config";
 import { SparkBars } from "@/components/charts/spark-bars";
 import { Badge } from "@/components/ui/badge";
-import { SampleChip } from "@/components/ui/chip";
 import { CodeBlock } from "@/components/ui/code-block";
 import { Icon } from "@/components/ui/icon";
 import { Stat } from "@/components/ui/stat";
@@ -81,7 +80,7 @@ function Row({ r, onOpen, done, onDecide }: { r: Rule; onOpen: () => void; done?
 /** Memory: rules and playbooks grouped by state, sorted by money saved, with a graph view. */
 export function Memory() {
   const r = useRules();
-  return <Gate r={r} title="Memory">{(rules) => <MemoryView rules={rules} isSample={r.isSample} />}</Gate>;
+  return <Gate r={r} title="Memory">{(rules) => <MemoryView rules={rules} />}</Gate>;
 }
 
 /** Graph view, fed by rules plus their evidence cases in live mode. */
@@ -90,7 +89,7 @@ function GraphView({ onOpen }: { onOpen: (kind: "rule" | "case", id: string) => 
   return <Gate r={g} title="Memory graph">{(graph) => (graph.nodes.length ? <MemoryGraph onOpen={onOpen} graph={graph} timeline={!isLive} /> : <p className="card px-6 py-10 text-center text-sub">No rules yet, so there is nothing to draw. Rules appear after the gate accepts its first proposal.</p>)}</Gate>;
 }
 
-function MemoryView({ rules, isSample }: { rules: Rule[]; isSample: boolean }) {
+function MemoryView({ rules }: { rules: Rule[] }) {
   const { openPanel, asOf } = useConsole();
   const [type, setType] = useState<"rules" | "playbooks">("rules");
   const [view, setView] = useState<"list" | "graph">("list");
@@ -137,7 +136,6 @@ function MemoryView({ rules, isSample }: { rules: Rule[]; isSample: boolean }) {
             "No active rule has saved money on a settled case yet."
           )}
         </span>
-        <SampleChip show={isSample} />
       </p>
       <section aria-label="Memory at a glance" className="stats mt-4 mb-5 bg-transparent">
         <Stat label="Active" value={String(active.length)} context={`of ${rules.length}`} />

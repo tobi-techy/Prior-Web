@@ -5,6 +5,7 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 
 export default defineConfig({
   // tsconfig keeps JSX as-is for Next; component tests need it compiled.
+  // tsconfig keeps jsx "preserve" for Next; the render tests need the automatic runtime here.
   oxc: { jsx: { runtime: "automatic" } },
   resolve: {
     alias: [

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
-import { PreviewChip } from "@/components/ui/chip";
 import { isLive } from "@/lib/api/config";
 import { AS_OF_PRESETS } from "@/lib/data/agents";
 import { useAgentName } from "@/lib/hooks/data";
@@ -103,8 +102,15 @@ function Row({ id, v, max }: { id: string; v: number; max: number }) {
   );
 }
 
-/** Ask Prior side chat (⌘J). Answers cite the cases and rules they used. */
+/**
+ * Ask Prior side chat (⌘J). Its answers are canned sample answers: no API route serves it yet, so it
+ * only exists in sample mode. Live mode renders nothing and ⌘J does nothing.
+ */
 export function AskPrior() {
+  return isLive ? null : <SampleAskPrior />;
+}
+
+function SampleAskPrior() {
   const agentName = useAgentName();
   const { askOpen, setAskOpen, toggleAsk, asOf, openPanel } = useConsole();
   const [thread, setThread] = useState<{ q: string; k?: QKey }[]>([]);
@@ -149,7 +155,7 @@ export function AskPrior() {
       <div className="flex h-12 flex-none items-center gap-2 border-b border-ln pr-3 pl-4">
         <Icon name="sparkle" className="text-d1" />
         <span className="min-w-0 truncate font-medium text-ink">
-          Ask Prior {isLive ? <PreviewChip note="Ask Prior has no backend yet. Answers here are illustrative." /> : <span className="font-normal text-sub">· {agentName}</span>}
+          Ask Prior <span className="font-normal text-sub">· {agentName}</span>
         </span>
         <span className="pill ml-auto">As of {asOfLabel}</span>
         <button type="button" className="more" aria-label="Close Ask Prior" title="Close · ⌘J" onClick={() => setAskOpen(false)}>

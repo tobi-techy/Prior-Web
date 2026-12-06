@@ -17,6 +17,7 @@ import { useGuest } from "@/lib/state/guest-context";
 import type { CaseDetail, DecisionInput } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
 import { Timeline } from "./timeline";
+import { TxProof } from "./tx-proof";
 import { ViewModeToggle } from "./view-mode-toggle";
 
 type Tab = "overview" | "json" | "api" | "trace";
@@ -215,6 +216,12 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   </Kv>
                 ))}
               </div>
+              {detail.proof ? (
+                <div className="mt-3">
+                  <p className="lab mb-1.5">Execution</p>
+                  <TxProof proof={detail.proof} />
+                </div>
+              ) : null}
             </div>
             <div>
               <p className="lab mb-1.5">Similar past cases</p>

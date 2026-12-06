@@ -29,3 +29,20 @@ export function relative(iso: string, now: number = Date.now()): string {
 
 /** Console as-of value ("2026-12-02T09:00", WAT wall clock) to an ISO instant for the API's as_of. */
 export const asOfToIso = (asOf: string) => (asOf ? new Date(`${asOf}:00+01:00`).toISOString() : "");
+
+/**
+ * Milliseconds for an API timestamp: ISO-8601, or the API's display form
+ * "Tue 2026-12-01 1:00 AM WAT (UTC+01:00)". NaN when neither reads.
+ */
+export function apiTimeMs(value: string): number {
+  const iso = Date.parse(value);
+  if (!Number.isNaN(iso)) return iso;
+  const m = /(\d{4})-(\d{2})-(\d{2})\s+(\d{1,2}):(\d{2})\s*(AM|PM)?.*?(?:UTC([+-]\d{2}):?(\d{2}))?\)?$/i.exec(value);
+  if (!m) return NaN;
+  const [, y, mo, d, h, mi, ap, oh = "+00", om = "00"] = m;
+  let hour = Number(h);
+  if (ap) hour = (hour % 12) + (ap.toUpperCase() === "PM" ? 12 : 0);
+  const sign = oh!.startsWith("-") ? -1 : 1;
+  const offsetMin = sign * (Math.abs(Number(oh)) * 60 + Number(om));
+  return Date.UTC(Number(y), Number(mo) - 1, Number(d), hour, Number(mi)) - offsetMin * 60_000;
+}

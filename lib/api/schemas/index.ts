@@ -79,6 +79,25 @@ export const OutcomeSchema = z.union([
     disputed: z.boolean(),
   }),
 ]);
+/**
+ * Case execution (prior/core/models.py Execution). Only `status` is required: the on-chain proof
+ * fields (tx_sig, fills, filled_pct, slippage_pct, fees_usd, explorer_url) are optional and nullable,
+ * so responses from before POST /cases/{id}/execution landed still parse.
+ */
+export const FillSchema = z.object({ qty: num, price: num, at: ts }).passthrough();
+export const ExecutionSchema = z
+  .object({
+    status: z.string(),
+    quote_price: nnum.optional(),
+    fill_price: nnum.optional(),
+    tx_sig: z.string().nullable().optional(),
+    fills: z.array(FillSchema).nullable().optional(),
+    filled_pct: nnum.optional(),
+    slippage_pct: nnum.optional(),
+    fees_usd: nnum.optional(),
+    explorer_url: z.string().nullable().optional(),
+  })
+  .passthrough();
 export const CaseSchema = z.object({
   id: z.string(),
   agent_id: z.string(),
@@ -96,7 +115,7 @@ export const CaseSchema = z.object({
   known_at: ts,
   synthetic: z.boolean(),
   size: z.object({ quote_ccy: z.string(), quote_amount: num, leverage: nnum, probability: nnum }).nullable(),
-  execution: z.object({ status: z.string(), quote_price: nnum, fill_price: nnum }).nullable(),
+  execution: ExecutionSchema.nullable(),
   check_backs: z.array(CheckBackSchema),
   warnings: z.array(z.string()),
   trace_id: z.string().nullable(),
@@ -118,6 +137,8 @@ export const CaseSummarySchema = z.object({
   size: z.object({ quote_ccy: z.string(), quote_amount: num, leverage: nnum, probability: nnum }).nullable(),
   warnings: z.array(z.string()),
   synthetic: z.boolean(),
+  /** Not in case_summary yet; when the API adds it the list shows the proof without a console change. */
+  execution: ExecutionSchema.nullable().optional(),
   outcome: z
     .union([
       z.object({ status: z.literal("pending") }),
@@ -296,6 +317,22 @@ export const KeyCreatedSchema = KeySchema.extend({ token: z.string() });
 export const UsageRowSchema = z.object({ id: z.string(), day: z.string(), key_id: z.string(), key_name: z.string().nullable(), prefix: z.string().nullable(), calls: num, errors: num });
 export const UsagePageSchema = pageOf(UsageRowSchema);
 
+/* GET /v1/usage/summary (prior/api/routes/usage.py) */
+export const UsageSummarySchema = z.object({
+  period: z.object({ start: ts, end: ts }),
+  plan: z.object({ id: z.string(), name: z.string(), cases_per_month: nnum.optional(), calls_per_day: nnum.optional() }).passthrough().nullable(),
+  used: z.object({ cases: num, calls_today: num, errors_today: num }),
+  resets_at: ts,
+});
+
+/* GET /v1/adapters (prior/api/routes/adapters.py): price sources read by check-backs */
+export const AdapterSchema = z.object({ id: z.string(), name: z.string(), status: z.string(), last_status: z.string().nullable().optional(), last_sync: ts.nullable(), readings: num, failed: num });
+export const AdapterPageSchema = pageOf(AdapterSchema);
+
+/* GET /v1/evals (prior/api/routes/evals.py _row): one row per past eval run */
+export const EvalRunSchema = z.object({ id: z.string(), dataset: z.string(), mode: z.string(), known_at: ts, cases: num, prior_minus_no_memory_pct: nnum.optional(), ci_low: nnum.optional(), ci_high: nnum.optional() });
+export const EvalRunPageSchema = pageOf(EvalRunSchema);
+
 /* /recall */
 export const RecallSchema = z.object({
   trace_id: z.string(),
@@ -364,3 +401,7 @@ export type ApiWhoAmI = z.infer<typeof WhoAmISchema>;
 export type ApiSimilarRow = z.infer<typeof SimilarRowSchema>;
 export type ApiSimilarPage = z.infer<typeof SimilarPageSchema>;
 export type ApiTrace = z.infer<typeof TraceSchema>;
+export type ApiExecution = z.infer<typeof ExecutionSchema>;
+export type ApiUsageSummary = z.infer<typeof UsageSummarySchema>;
+export type ApiAdapter = z.infer<typeof AdapterSchema>;
+export type ApiEvalRun = z.infer<typeof EvalRunSchema>;
