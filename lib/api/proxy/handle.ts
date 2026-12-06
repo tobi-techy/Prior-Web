@@ -6,7 +6,7 @@ import { logLine } from "../server/log";
 import { claimGuestSandbox, forgetGuestSandbox, forgetSessionKey, getSessionKey } from "../server/session-keys";
 import { callWithState, type CallOptions } from "../server/upstream";
 import { warmOnce } from "../server/warm";
-import { guestAllows, policyFor } from "./policy";
+import { guestAllows, policyFor, singleModeAllows, writesEnabled } from "./policy";
 
 const MAX_BODY = 64 * 1024;
 
@@ -67,6 +67,11 @@ export async function proxy(req: Request, segments: string[]): Promise<Response>
     throw e;
   }
 
+  // Single mode is one server key for the whole deployment: read-only until writes are enabled.
+  if (access.mode === "single" && !singleModeAllows(method, path, writesEnabled())) {
+    log(403, "none", "writes_disabled");
+    return json(403, { error: { type: "writes_disabled", message: "This console is read only; set CONSOLE_ALLOW_WRITES=1 to allow writes" } });
+  }
   // Warming is read-only: the demo agent is shared, so even the rule gate waits for the sandbox.
   if (access.mode === "guest_demo" && method !== "GET") {
     log(403, "none", "guest_read_only");

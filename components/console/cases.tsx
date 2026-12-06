@@ -22,6 +22,7 @@ import { Dropdown } from "./dropdown";
 import { useDismiss } from "./use-dismiss";
 
 function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
+  const { writes } = useConsole();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
@@ -36,12 +37,16 @@ function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
           <button type="button" role="menuitem" className="mi" onClick={() => (close(), onOpen())}>
             Open
           </button>
-          <button type="button" role="menuitem" className="mi" onClick={() => (close(), onOpen())}>
-            Replay
-          </button>
-          <button type="button" role="menuitem" className="mi" onClick={close}>
-            Dispute
-          </button>
+          {writes ? (
+            <button type="button" role="menuitem" className="mi" onClick={() => (close(), onOpen())}>
+              Replay
+            </button>
+          ) : null}
+          {writes ? (
+            <button type="button" role="menuitem" className="mi" onClick={close}>
+              Dispute
+            </button>
+          ) : null}
         </div>
       ) : null}
     </div>
