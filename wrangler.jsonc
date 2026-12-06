@@ -26,7 +26,22 @@
   "observability": {
     "enabled": true
   },
-  // Plain config. PRIOR_API_KEY is a secret: `pnpm wrangler secret put PRIOR_API_KEY`, never here.
+  // Postgres for accounts (AUTH_MODE=multi). Create the config once against the origin database, then
+  // drop its id in here; the console reads the connection string per request and never shares a socket:
+  //   pnpm exec wrangler hyperdrive create prior-console --connection-string="postgres://user:pass@host/db"
+  // "hyperdrive": [
+  //   {
+  //     "binding": "HYPERDRIVE",
+  //     "id": "<id printed by the command above>"
+  //   }
+  // ],
+  //
+  // Secrets, set once each with `pnpm exec wrangler secret put <NAME>` and kept across deploys:
+  //   PRIOR_API_KEY        reads the Prior API; without it the console shows a setup page
+  //   BETTER_AUTH_SECRET   signs sessions, 32+ bytes (`openssl rand -base64 32`)
+  //   RESEND_API_KEY       sends magic-link mail
+  //   DATABASE_URL         only if Hyperdrive is not bound yet; Hyperdrive is preferred
+  // BETTER_AUTH_URL must be this Worker's own origin (https://prior-console.<account>.workers.dev).
   "vars": {
     "PRIOR_API_URL": "https://prior-api.fly.dev"
   }

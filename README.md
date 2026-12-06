@@ -95,23 +95,41 @@ curl https://prior-console.<your-subdomain>.workers.dev/api/healthz   # {"status
 
 Before deploying from your Mac, make sure `.env`, `.env.local` and `.env.production` hold no `PRIOR_API_KEY`: OpenNext copies Next.js `.env` files into the Worker bundle. Keep the key only in `wrangler secret`.
 
-If the key or URL is missing at runtime, the console shows a "not connected to Prior yet" page naming the missing setting, and `/api/healthz` answers 503 `misconfigured`.
+If the key or URL is missing at runtime, the console shows a "not connected to Prior yet" page naming the missing setting, and `/api/healthz` answers 503 `misconfigured` with the same list: `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, a Postgres binding and `RESEND_API_KEY` join that list in multi mode. The first such request also logs one line naming them.
 
 ### Accounts on Workers (`AUTH_MODE=multi`)
 
-Single mode needs nothing more. To turn on accounts, set `AUTH_MODE=multi` and `BETTER_AUTH_URL` (the Worker's public origin) as vars in `wrangler.jsonc`, and the rest as secrets (`PRIOR_API_KEY` is then only needed for single mode):
+Single mode needs nothing more. To turn on accounts, set `AUTH_MODE=multi` and `BETTER_AUTH_URL` (the Worker's public origin) as vars in `wrangler.jsonc`, and the rest as secrets (`PRIOR_API_KEY` is still needed: guest mode reads the demo agent with it):
 
 ```bash
 pnpm wrangler secret put PRIOR_SERVICE_KEY      # provision-scope key from the API's bootstrap
 pnpm wrangler secret put BETTER_AUTH_SECRET     # openssl rand -base64 32
-pnpm wrangler secret put DATABASE_URL           # or a Hyperdrive binding, see "Accounts and sign-in"
 pnpm wrangler secret put RESEND_API_KEY         # plus EMAIL_FROM as a var
 pnpm wrangler secret put GITHUB_CLIENT_ID       # optional, with GITHUB_CLIENT_SECRET; callback $BETTER_AUTH_URL/api/auth/callback/github
 pnpm wrangler secret put GITHUB_CLIENT_SECRET
-DATABASE_URL=... pnpm db:migrate                # once, from your Mac, before the first sign-in
 ```
 
-`postgres` resolves to its Workers build (`cloudflare:sockets`) under `nodejs_compat`; Better Auth, drizzle and Resend use only fetch and Web Crypto.
+#### Postgres through Hyperdrive
+
+Hyperdrive keeps the origin database's pool at the edge and hands the Worker a connection string per request, which is the only kind of connection a Worker may have:
+
+```bash
+pnpm wrangler hyperdrive create prior-console --connection-string="postgres://user:pass@host/db"
+```
+
+Put the id it prints in `wrangler.jsonc` (the commented block there) and deploy:
+
+```jsonc
+"hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id>" }]
+```
+
+`db/index.ts` reads `env.HYPERDRIVE.connectionString` per request and builds one client for that request, keyed by the request's Cloudflare context, so no socket outlives it; the Better Auth instance is scoped the same way. On Node (`next start`, `next dev`) nothing changes: one pooled client per `DATABASE_URL` for the life of the process. A `DATABASE_URL` Worker secret still works if you have not created the Hyperdrive config yet, and is what `pnpm db:migrate` uses from your Mac:
+
+```bash
+DATABASE_URL=... pnpm db:migrate                # once, before the first sign-in
+```
+
+`postgres` resolves to its Workers build (`cloudflare:sockets`) under `nodejs_compat`; Better Auth, drizzle and Resend use only fetch and Web Crypto. The one filesystem path in the code, `EMAIL_TRANSPORT=file`, cannot run on Workers and says so if reached: use Resend in a deployment.
 
 ### Custom domain (later)
 

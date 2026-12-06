@@ -12,8 +12,37 @@ interface WaitUntilCtx {
   waitUntil(p: Promise<unknown>): void;
 }
 
+interface Hyperdrive {
+  connectionString: string;
+}
+
 /** OpenNext keeps the current request's Cloudflare context on this global symbol. */
 const CONTEXT = Symbol.for("__cloudflare-context__");
+
+interface CloudflareContext {
+  env?: Record<string, unknown>;
+  ctx?: WaitUntilCtx;
+}
+
+const cloudflareContext = () => (globalThis as Record<symbol, CloudflareContext | undefined>)[CONTEXT];
+
+/**
+ * Identifies the request being served on Workers, or undefined on Node. OpenNext builds a fresh
+ * context object per request and keeps it in AsyncLocalStorage, so caches keyed by it live exactly
+ * one request — which is how a connection gets scoped to the request that opened it.
+ */
+export function requestScope(): object | undefined {
+  return cloudflareContext();
+}
+
+/** The Hyperdrive connection string for this request, or undefined on Node and before the binding exists. */
+export function hyperdriveUrl(): string | undefined {
+  const binding = cloudflareContext()?.env?.HYPERDRIVE as Hyperdrive | undefined;
+  return typeof binding?.connectionString === "string" && binding.connectionString ? binding.connectionString : undefined;
+}
+
+/** Whether Postgres is reachable at all: a Hyperdrive binding on Workers, DATABASE_URL on Node. */
+export const databaseConfigured = () => Boolean(hyperdriveUrl() ?? process.env.DATABASE_URL);
 
 /**
  * Keeps `p` running after the response is sent. On Workers a promise left dangling when the
@@ -22,7 +51,7 @@ const CONTEXT = Symbol.for("__cloudflare-context__");
  * simply runs.
  */
 export function keepAlive(p: Promise<unknown>): void {
-  const ctx = (globalThis as Record<symbol, { ctx?: WaitUntilCtx } | undefined>)[CONTEXT]?.ctx;
+  const ctx = cloudflareContext()?.ctx;
   const quiet = p.catch(() => {});
   try {
     ctx?.waitUntil(quiet);
