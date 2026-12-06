@@ -92,7 +92,8 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
   const armed = rule.status !== "proposed";
   const net = (rule.savedUsd ?? 0) - rule.missedUsd;
   const latest = rule.versions[0];
-  const isR14 = rule.id === "R-14";
+  // The hand-written R-14 record and evidence are sample data: never applied to a live rule that shares the handle.
+  const isR14 = !isLive && rule.id === "R-14";
   const fired = rule.fires7d ? rule.fires7d.reduce((a, b) => a + b, 0) : rule.firesTotal;
   const rec = [
     { l: rule.status === "proposed" ? "Seen in shadow" : "Fired", v: String(isR14 ? 63 : rule.status === "proposed" ? fired : rule.firesTotal), c: isLive ? "on recorded cases" : rule.status === "proposed" ? "would have fired, this week" : "this week" },
@@ -100,7 +101,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
     { l: "Missed", v: armed ? usd(rule.missedUsd, false) : "—", c: armed ? `${rule.runnersMissed} runner${rule.runnersMissed === 1 ? "" : "s"} missed` : "not armed yet" },
     { l: "Net effect", v: armed ? usd(net) : "—", c: armed ? `hit rate ${isLive ? Math.round(rule.hitRate * 100) : rule.hitRate}%` : "arms on approval", tone: armed && net > 0 ? ("win" as const) : undefined },
   ];
-  const approveId = rule.status === "proposed" ? rule.id : "R-21";
+  const approveId = rule.status === "proposed" || isLive ? rule.id : "R-21";
   const apiCode = [
     `from prior import Prior\np = Prior()\n\nrule = p.rules.get("${rule.id}")\np.rules.approve("${approveId}")`,
     `curl "${API_BASE}/v1/rules/${rule.id}" \\\n  -H "Authorization: Bearer $PRIOR_KEY"\n\ncurl -X POST "${API_BASE}/v1/rules/${approveId}/approve" \\\n  -H "Authorization: Bearer $PRIOR_KEY"`,

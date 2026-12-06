@@ -4,7 +4,8 @@ import { Gate } from "@/components/data/screen-state";
 import { Stat, StatStrip } from "@/components/ui/stat";
 import { OpTable } from "@/components/ui/table";
 import { isLive } from "@/lib/api/config";
-import { useHealth, useUsage } from "@/lib/hooks/data";
+import { useHealth, useUsage, useUsageSummary } from "@/lib/hooks/data";
+import { watLong } from "@/lib/time";
 import type { UsageRow } from "@/lib/types";
 import { Page, PageHeader } from "./page-header";
 
@@ -23,6 +24,39 @@ export function Usage() {
   return <Gate r={r} title="Usage">{(rows) => <LiveUsage rows={rows} />}</Gate>;
 }
 
+/** The plan line: cases this month against the cap, from GET /v1/usage/summary. Says so plainly when the API has no summary. */
+function PlanUsage() {
+  const r = useUsageSummary();
+  const s = r.data;
+  if (r.loading && s === undefined) return null;
+  if (!s)
+    return <p className="mb-4 text-sub">Plan usage is not tracked yet: this API has no <span className="font-mono">/v1/usage/summary</span> route.</p>;
+  const pctUsed = s.casesLimit ? Math.min(100, (s.casesUsed / s.casesLimit) * 100) : null;
+  return (
+    <div className="mb-6 rounded-[10px] border border-ln bg-surface px-4 py-3.5">
+      <p className="mb-2 flex justify-between gap-3 text-xs text-sub">
+        <span>
+          Cases this month{s.planName ? ` on the ${s.planName} plan` : ""}
+          {pctUsed != null ? ` · ${pctUsed.toFixed(0)}% used` : " · no cap"} · resets {/^\d{4}-\d\d-\d\dT/.test(s.resetsAt) ? watLong(s.resetsAt) : s.resetsAt}
+        </span>
+        <span className="font-mono">
+          {n(s.casesUsed)}
+          {s.casesLimit ? ` / ${n(s.casesLimit)}` : ""}
+        </span>
+      </p>
+      {pctUsed != null ? (
+        <div className="h-1.5 overflow-hidden rounded-full bg-soft">
+          <i className="block h-full rounded-full bg-ink" style={{ width: `${pctUsed}%` }} />
+        </div>
+      ) : null}
+      <p className="mt-2 font-mono text-xs text-sub">
+        {n(s.callsToday)}
+        {s.callsLimit ? ` of ${n(s.callsLimit)}` : ""} calls today · {n(s.errorsToday)} errors
+      </p>
+    </div>
+  );
+}
+
 function LiveUsage({ rows }: { rows: UsageRow[] }) {
   const health = useHealth().data;
   const calls = rows.reduce((a, r) => a + r.calls, 0);
@@ -32,7 +66,8 @@ function LiveUsage({ rows }: { rows: UsageRow[] }) {
   const sorted = [...rows].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.calls - a.calls));
   return (
     <Page>
-      <PageHeader title="Usage" sub="Authenticated API calls per key per day, as the Prior API counts them. Plan limits are not in the API yet." />
+      <PageHeader title="Usage" sub="Cases this month against your plan, and authenticated API calls per key per day, as the Prior API counts them." />
+      <PlanUsage />
       <StatStrip label="Usage" className="mb-4">
         <Stat size="sm" label="API calls" value={n(calls)} context={`over ${days} day${days === 1 ? "" : "s"}`} />
         <Stat size="sm" label="Errors" value={n(errors)} tone={errors ? "warn" : undefined} context={calls ? `${((errors / calls) * 100).toFixed(2)}% of calls` : "no calls yet"} />
@@ -78,7 +113,7 @@ function LiveUsage({ rows }: { rows: UsageRow[] }) {
 function SampleUsage() {
   return (
     <Page>
-      <PageHeader title="Usage" sub="Cases recorded this month against your plan, and calls per key. Resets 1 Jan 00:00 WAT." sample />
+      <PageHeader title="Usage" sub="Cases recorded this month against your plan, and calls per key. Resets 1 Jan 00:00 WAT." />
       <StatStrip label="Usage this month" className="mb-4">
         <Stat size="sm" label="Cases this month" value="6,412" context="of 10,000 on the free plan" />
         <Stat size="sm" label="API calls" value="62,040" context="across 3 active keys" />

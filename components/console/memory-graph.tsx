@@ -141,9 +141,9 @@ const TYPE_LABEL: [GNodeType, string][] = [
 const fill = (n: GNode) =>
   n.state === "review" ? "var(--p)" : n.state === "checking" ? "var(--b)" : n.state === "paused" ? "var(--bg)" : n.type === "case" ? "var(--sub)" : "var(--ink)";
 
-/** R-14's label follows the as-of date, so you can watch its limit tighten. */
-function labelFor(n: GNode, day: number) {
-  if (n.id !== "R-14") return n.label;
+/** In the sample graph, R-14's label follows the as-of date, so you can watch its limit tighten. Live labels are the API's. */
+function labelFor(n: GNode, day: number, sample: boolean) {
+  if (!sample || n.id !== "R-14") return n.label;
   return day < 8.58 ? "R-14 v1 >60%" : day < 10.38 ? "R-14 v2 >45%" : "R-14 v3 >30%";
 }
 
@@ -459,7 +459,7 @@ export function MemoryGraph({ onOpen, graph = SAMPLE_GRAPH, timeline = true }: {
                     )}
                     {showLabel ? (
                       <text x={p.x + r + 6} y={p.y} dy="0.35em" fill={n.type === "case" ? "var(--sub)" : "var(--ink)"} stroke="var(--bg)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round" style={{ font: `500 ${n.type === "case" ? 11 : 12}px var(--font-mono)` }}>
-                        {labelFor(n, day)}
+                        {labelFor(n, day, graph === SAMPLE_GRAPH)}
                       </text>
                     ) : null}
                   </g>

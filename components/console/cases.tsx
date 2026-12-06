@@ -4,10 +4,10 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { Gate } from "@/components/data/screen-state";
 import { VIRTUALIZE_OVER, VirtualRows } from "@/components/data/virtual-rows";
 import { isLive } from "@/lib/api/config";
+import { TxCell } from "./tx-proof";
 import { CASE_SORTS, DEFAULT_CASE_SORT, type CaseSort } from "@/lib/api/resources";
 import { watLong } from "@/lib/time";
 import { Badge } from "@/components/ui/badge";
-import { SampleChip } from "@/components/ui/chip";
 import { Coin } from "@/components/ui/coin";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Icon } from "@/components/ui/icon";
@@ -66,14 +66,13 @@ export function Cases() {
   const r = useCasesList(sort, q);
   return (
     <Gate r={r} title="Cases">
-      {(page) => <CasesView page={page} isSample={r.isSample} sort={sort} onSort={setSort} q={typed} onQuery={setTyped} hasMore={r.hasMore} onLoadMore={r.loadMore} error={r.error} onRetry={r.retry} />}
+      {(page) => <CasesView page={page} sort={sort} onSort={setSort} q={typed} onQuery={setTyped} hasMore={r.hasMore} onLoadMore={r.loadMore} error={r.error} onRetry={r.retry} />}
     </Gate>
   );
 }
 
 function CasesView({
   page,
-  isSample,
   sort,
   onSort,
   q,
@@ -84,7 +83,6 @@ function CasesView({
   onRetry,
 }: {
   page: CasesPage;
-  isSample: boolean;
   sort: CaseSort;
   onSort: (s: CaseSort) => void;
   q: string;
@@ -112,7 +110,6 @@ function CasesView({
           All cases
         </span>
         <Dropdown<CaseSort> menuLabel="Sort cases" label={<><Icon name="sort" size={14} /> {SORT_LABELS[sort]}</>} value={sort} onChange={onSort} options={CASE_SORTS.map((id) => ({ id, label: SORT_LABELS[id] }))} />
-        <SampleChip show={isSample} />
         <label className="field ml-auto">
           <Icon name="search" size={14} />
           <input value={q} onChange={(e) => onQuery(e.target.value)} placeholder="Search id, token, subject…" aria-label="Search cases" />
@@ -132,12 +129,13 @@ function CasesView({
                 <th>Outcome</th>
                 <th>P&amp;L</th>
                 <th>Size</th>
+                <th title="On-chain transaction, or how the trade ran when nothing went on chain">Tx</th>
                 <th>Seen at</th>
                 <th aria-label="Actions" />
               </tr>
             </thead>
             <tbody className={list.length > VIRTUALIZE_OVER ? "" : "stagger"}>
-              <VirtualRows rows={list} scrollRef={scroller} rowHeight={52} cols={7} render={(c) => (
+              <VirtualRows rows={list} scrollRef={scroller} rowHeight={52} cols={8} render={(c) => (
                 <LinkRow key={c.id} onOpen={() => openPanel("case", c.id)} aria-label={`Open $${c.token} case`}>
                   <td>
                     <div className="flex items-center gap-2.5">
@@ -171,6 +169,9 @@ function CasesView({
                       <Icon name="coins" size={14} />
                       <span className="m">{c.sizeUsd ? `$${c.sizeUsd}` : "—"}</span>
                     </span>
+                  </td>
+                  <td>
+                    <TxCell proof={c.proof} />
                   </td>
                   <td>
                     <span className="inline-flex items-center gap-1.5 [&>svg]:text-sub" title={isLive ? watLong(c.decidedAt) : `${c.decidedAt.slice(8, 10)} Dec ${c.seenAt} WAT`}>
