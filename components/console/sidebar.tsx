@@ -287,7 +287,7 @@ export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | n
           Getting started
           <span className="ml-auto font-mono text-xs text-sub">{setup.done == null ? "⋯" : `${setup.done}/${setup.total}`}</span>
         </Link>
-        <a href="https://docs.prior.dev" target="_blank" rel="noopener noreferrer" className="flex h-[30px] items-center gap-2 rounded-md px-2 text-tx hover:bg-soft [&>svg]:text-sub">
+        <a href="https://prior.mintlify.app" target="_blank" rel="noopener noreferrer" className="flex h-[30px] items-center gap-2 rounded-md px-2 text-tx hover:bg-soft [&>svg]:text-sub">
           <Icon name="docs" />
           Docs
           <span className="ml-auto font-mono text-xs text-sub">↗</span>

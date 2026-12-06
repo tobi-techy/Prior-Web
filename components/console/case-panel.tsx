@@ -307,11 +307,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   >
                     Run replay again
                   </button>
-                  {isLive || !writes ? null : (
-                    <button type="button" className="btn">
-                      Dispute
-                    </button>
-                  )}
+
                 </div>
                 {dev ? (
                   <div className="cli">

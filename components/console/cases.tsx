@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState } from "react";
+import { useSWRConfig } from "swr";
 import { Gate } from "@/components/data/screen-state";
 import { VIRTUALIZE_OVER, VirtualRows } from "@/components/data/virtual-rows";
 import { isLive } from "@/lib/api/config";
 import { TxCell } from "./tx-proof";
-import { CASE_SORTS, DEFAULT_CASE_SORT, type CaseSort } from "@/lib/api/resources";
+import { key as resourceKey, CASE_SORTS, DEFAULT_CASE_SORT, type CaseSort } from "@/lib/api/resources";
 import { watLong } from "@/lib/time";
 import { Badge } from "@/components/ui/badge";
 import { Coin } from "@/components/ui/coin";
@@ -16,6 +17,7 @@ import { usd } from "@/lib/format";
 import { useCasesList, type CasesPage } from "@/lib/hooks/data";
 import { useDebounced } from "@/lib/hooks/use-debounced";
 import { useConsole } from "@/lib/state/console-context";
+import { useGuest } from "@/lib/state/guest-context";
 import type { Case } from "@/lib/types";
 import { OUTCOME_TONE } from "./case-panel";
 import { Dropdown } from "./dropdown";
@@ -23,10 +25,18 @@ import { useDismiss } from "./use-dismiss";
 
 function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
   const { writes } = useConsole();
+  const guest = useGuest();
+  const { mutate } = useSWRConfig();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
+  // Replay runs the API's replay for this case, then opens it so the fresh audit is what the row's owner reads.
+  const replay = () => {
+    close();
+    if (isLive && !guest) void mutate(resourceKey.replay(c.id)).catch(() => {});
+    onOpen();
+  };
   return (
     <div ref={ref} className="relative" onClick={(e) => e.stopPropagation()}>
       <button type="button" className="more" aria-label={`Actions for $${c.token}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
@@ -38,13 +48,8 @@ function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
             Open
           </button>
           {writes ? (
-            <button type="button" role="menuitem" className="mi" onClick={() => (close(), onOpen())}>
+            <button type="button" role="menuitem" className="mi" disabled={guest} title={guest ? "Sign in to replay this case" : undefined} onClick={replay}>
               Replay
-            </button>
-          ) : null}
-          {writes ? (
-            <button type="button" role="menuitem" className="mi" onClick={close}>
-              Dispute
             </button>
           ) : null}
         </div>
