@@ -174,7 +174,7 @@ function SamplePlayground() {
 
   return (
     <Page>
-      <PageHeader title="Playground" sub="Send a request the way your agent would and watch Prior decide." sample>
+      <PageHeader title="Playground" sub="Send a request the way your agent would and watch Prior decide.">
         <Tabs variant="sans" label="Protocol" value={mode} onChange={setMode} items={[{ id: "rest", label: "REST" }, { id: "mcp", label: "MCP" }]} />
       </PageHeader>
       <div className="grid grid-cols-2 items-start gap-6 max-[1100px]:grid-cols-1">

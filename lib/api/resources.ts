@@ -16,12 +16,14 @@ import { parseOverview } from "./map/overview";
 import { parseRulePage } from "./map/rules";
 import { parseSubjectPage } from "./map/subjects";
 import { parseWhoAmI } from "./map/whoami";
-import { RecallSchema } from "./schemas";
+import { AdapterPageSchema, EvalRunPageSchema, RecallSchema, UsageSummarySchema } from "./schemas";
 import type {
+  ApiAdapter,
   ApiCase,
   ApiCaseSummaryPage,
   ApiCheckBackJoinedPage,
   ApiEval,
+  ApiEvalRun,
   ApiHealth,
   ApiKeyRow,
   ApiOverview,
@@ -32,6 +34,7 @@ import type {
   ApiSubject,
   ApiTrace,
   ApiUsageRow,
+  ApiUsageSummary,
   ApiWhoAmI,
 } from "./schemas";
 import type { Transport } from "./transport";
@@ -76,6 +79,12 @@ export const key = {
   subjects: (asOfIso: string) => `subjects|${asOfIso}`,
   evalLatest: (asOfIso: string) => `eval|${asOfIso}`,
   keys: () => "keys",
+  /** Price sources the check-backs read (GET /v1/adapters). */
+  adapters: (asOfIso: string) => `adapters|${asOfIso}`,
+  /** Past eval runs, newest first (GET /v1/evals). */
+  evalRuns: (asOfIso: string) => `evalRuns|${asOfIso}`,
+  /** This month's cases against the plan (GET /v1/usage/summary). */
+  usageSummary: (asOfIso: string) => `usageSummary|${asOfIso}`,
 } as const;
 
 /**
@@ -148,6 +157,18 @@ export async function fetchKey(k: string, get: Transport): Promise<Fetched<unkno
         const [keys, usage] = await Promise.all([allPages(get, "/v1/keys", "", parseKeyPage), allPages(get, "/v1/usage", "", parseUsagePage)]);
         return { keys, usage } satisfies KeysData;
       }
+      case "adapters":
+        return allPages(get, "/v1/adapters", asOfParam(a), (j) => AdapterPageSchema.parse(j));
+      case "evalRuns":
+        return allPages(get, "/v1/evals", asOfParam(a), (j) => EvalRunPageSchema.parse(j));
+      case "usageSummary":
+        try {
+          return UsageSummarySchema.parse(await get(`/v1/usage/summary${qs(asOfParam(a))}`));
+        } catch (e) {
+          // An API from before /usage/summary answers 404: the screen says plan usage is not tracked yet.
+          if (e instanceof PriorApiError && e.status === 404) return null;
+          throw e;
+        }
       default:
         throw new PriorApiError(400, "unknown_resource", `no resource named ${name}`);
     }
@@ -169,6 +190,9 @@ export type EvalRaw = ApiEval | null;
 export type ReplayRaw = ApiReplay;
 export type SimilarRaw = ApiSimilarPage;
 export type TraceRaw = ApiTrace | null;
+export type AdaptersRaw = ApiAdapter[];
+export type EvalRunsRaw = ApiEvalRun[];
+export type UsageSummaryRaw = ApiUsageSummary | null;
 
 /** POST /v1/recall through the proxy (Playground). Never cached. */
 export async function recall(get: Transport, body: { snapshot: { seen_at: string; facts: Record<string, unknown> }; as_of?: string; subject_id?: string }): Promise<ApiRecall> {

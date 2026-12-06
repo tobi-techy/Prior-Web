@@ -9,6 +9,8 @@ import { Tabs } from "@/components/ui/tabs";
 import { asOfToDay, dayLabel } from "@/lib/as-of";
 import { AS_OF_PRESETS } from "@/lib/data/agents";
 import { SUBJECT_FILTERS } from "@/lib/data/subjects";
+import { SampleChip } from "@/components/ui/chip";
+import { useWhoAmI } from "@/lib/hooks/data";
 import { TITLES } from "@/lib/nav";
 import { useConsole, type Env } from "@/lib/state/console-context";
 import { Dropdown } from "./dropdown";
@@ -22,12 +24,17 @@ export function TopBar() {
   const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
   const presets = useAsOfPresets();
   const preset = presets.find((p) => p.id === asOf);
+  const who = useWhoAmI();
+  // Live: the agent behind the key (the active agent's session key in multi mode), from GET /v1/whoami. Never a person's name.
+  const agent = who.data ? who.data.agentName || who.data.agentId : who.error ? "Prior console" : null;
+  const agentTitle = who.data ? `${who.data.agentId} · ${who.data.keyName} · ${who.data.env}` : undefined;
   const custom = asOf && !preset ? (isLive ? asOf.replace("T", " ") : dayLabel(asOfToDay(asOf), false).replace(" WAT", "")) : null;
 
   if (isLive)
     return (
       <header className="flex h-12 flex-none items-center gap-3 border-b border-ln px-5 max-[640px]:h-auto max-[640px]:min-h-14 max-[640px]:flex-wrap max-[640px]:px-3 max-[640px]:py-1.5">
         <span className="whitespace-nowrap text-sub max-[1100px]:hidden">
+          {agent ? <span title={agentTitle}>{agent} / </span> : null}
           <b className="font-medium text-ink">{TITLES[seg] ?? "Console"}</b>
         </span>
         <span className="flex items-center gap-1.5 whitespace-nowrap text-sub max-[900px]:hidden">
@@ -46,8 +53,11 @@ export function TopBar() {
 
   return (
     <header className="flex h-12 flex-none items-center gap-3 border-b border-ln px-5 max-[640px]:h-auto max-[640px]:min-h-14 max-[640px]:flex-wrap max-[640px]:px-3 max-[640px]:py-1.5">
-      <span className="whitespace-nowrap text-sub max-[1100px]:hidden">
-        Launch scout / <b className="font-medium text-ink">{TITLES[seg] ?? "Console"}</b>
+      <span className="flex items-center gap-2 whitespace-nowrap text-sub max-[1100px]:hidden">
+        <span>
+          Launch scout / <b className="font-medium text-ink">{TITLES[seg] ?? "Console"}</b>
+        </span>
+        <SampleChip show />
       </span>
       <span className="flex items-center gap-1.5 whitespace-nowrap text-sub max-[900px]:hidden">
         <b className="font-medium text-ink">Launch scout</b> ·

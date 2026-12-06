@@ -2,17 +2,16 @@
 
 import { useState } from "react";
 import { Gate } from "@/components/data/screen-state";
-import { PreviewChip } from "@/components/ui/chip";
 import { isLive } from "@/lib/api/config";
 import { signedPct } from "@/lib/api/map/common";
 import { watLong } from "@/lib/time";
-import type { EvalArm, EvalReport } from "@/lib/types";
+import type { EvalArm, EvalReport, EvalRunRow } from "@/lib/types";
 import { LineChart } from "@/components/charts/line-chart";
 import { CopyButton } from "@/components/ui/copy-id";
 import { Icon } from "@/components/ui/icon";
 import { LineTabs } from "@/components/ui/tabs";
 import { EVAL_ARMS, EVAL_DATASETS, EVAL_HISTORY, EVAL_MODELS } from "@/lib/data/evals";
-import { useEvalReport } from "@/lib/hooks/data";
+import { useEvalReport, useEvalRuns } from "@/lib/hooks/data";
 import { Field, Select, Switch } from "./form";
 import { Page, PageHeader } from "./page-header";
 
@@ -27,7 +26,7 @@ const DAYS = ["1 Nov", "6 Nov", "11 Nov", "16 Nov", "21 Nov", "26 Nov", "2 Dec"]
 /** Evals: replay the same past, as of each moment, with and without Prior. */
 export function Evals() {
   const r = useEvalReport();
-  return <Gate r={r} title="Evals">{(report) => <EvalsView report={report} isSample={r.isSample} />}</Gate>;
+  return <Gate r={r} title="Evals">{(report) => <EvalsView report={report} />}</Gate>;
 }
 
 const pct = (v: number | null, d = 1) => (v == null ? "—" : `${v.toFixed(d)}%`);
@@ -77,7 +76,7 @@ function verdict(report: EvalReport): string {
   return `Prior and no memory are not distinguishable yet: ${signedPct(d.meanExcessPct, 2)} per paired trade${ci}.`;
 }
 
-function EvalsView({ report, isSample }: { report: EvalReport | null; isSample: boolean }) {
+function EvalsView({ report }: { report: EvalReport | null }) {
   const history = EVAL_HISTORY;
   const [tab, setTab] = useState<"models" | "ablations">(isLive ? "ablations" : "models");
   const [models, setModels] = useState(EVAL_MODELS);
@@ -88,17 +87,14 @@ function EvalsView({ report, isSample }: { report: EvalReport | null; isSample: 
 
   return (
     <Page>
-      <PageHeader title="Evals" sub="Prove the memory works: replay the same past, as of each moment, with and without Prior." sample={isSample} />
+      <PageHeader title="Evals" sub="Prove the memory works: replay the same past, as of each moment, with and without Prior." />
       <div className="mb-4">
-        <LineTabs label="Eval type" value={tab} onChange={setTab} items={[{ id: "ablations", label: isLive ? "Replay report" : "Ablations" }, { id: "models", label: "Models" }]} />
+        <LineTabs label="Eval type" value={tab} onChange={setTab} items={[{ id: "ablations", label: isLive ? "Replay report" : "Ablations" }, { id: "models", label: isLive ? "History" : "Models" }]} />
       </div>
-      {tab === "models" ? (
+      {tab === "models" && isLive ? (
+        <LiveEvalRuns />
+      ) : tab === "models" ? (
         <>
-        {isLive ? (
-          <p className="mb-3 flex items-center gap-2 text-sub">
-            <PreviewChip note="The Prior API has no endpoint to start a model eval or list past runs yet." /> Starting a model eval from the console needs an API endpoint that does not exist yet. Use the CLI meanwhile.
-          </p>
-        ) : null}
         <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] items-start gap-6 max-[1100px]:grid-cols-1">
           <section className="card">
             <div className="card-hd">
@@ -282,5 +278,56 @@ function EvalsView({ report, isSample }: { report: EvalReport | null; isSample: 
         </div>
       )}
     </Page>
+  );
+}
+
+/** Live History tab: every past walk-forward run from GET /v1/evals. Model evals have no API route, so no form is shown. */
+function LiveEvalRuns() {
+  const r = useEvalRuns();
+  return <Gate r={r} title="Eval history">{(runs) => <EvalRunsTable runs={runs} />}</Gate>;
+}
+
+function EvalRunsTable({ runs }: { runs: EvalRunRow[] }) {
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sub">
+        {runs.length ? `${runs.length} eval run${runs.length === 1 ? "" : "s"}, newest first.` : "No eval has run yet."} Comparing models from the console is not tracked by the API yet; run walk-forward evals from the CLI.
+      </p>
+      {runs.length ? (
+        <section className="card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Run</th>
+                  <th>Dataset</th>
+                  <th className="n">Cases</th>
+                  <th className="n">Prior minus no memory</th>
+                  <th className="n">95% interval</th>
+                </tr>
+              </thead>
+              <tbody>
+                {runs.map((e) => (
+                  <tr key={e.id}>
+                    <td>
+                      <span className="block font-mono text-xs text-ink">{e.id}</span>
+                      <span className="text-xs text-sub">{/^\d{4}-\d\d-\d\dT/.test(e.knownAt) ? watLong(e.knownAt) : e.knownAt}</span>
+                    </td>
+                    <td className="text-sub">
+                      {e.dataset} · {e.mode.replace(/_/g, " ")}
+                    </td>
+                    <td className="n">{num(e.cases)}</td>
+                    <td className="n">{signedPct(e.deltaPct, 2)}</td>
+                    <td className="n">{e.ciLow != null && e.ciHigh != null ? `${signedPct(e.ciLow, 2)} to ${signedPct(e.ciHigh, 2)}` : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : (
+        <pre className="code mx-auto max-w-[520px] text-left">prior eval run evals/dataset.json --db prior.db --agent your_agent</pre>
+      )}
+    </div>
   );
 }

@@ -19,17 +19,17 @@ const pctSigned = (v: number | null) => (v == null ? "—" : `${v < 0 ? "−" : 
 /** Subjects: each wallet or strategy keeps its own memory. */
 export function Subjects() {
   const r = useSubjects();
-  return <Gate r={r} title="Subjects">{(data) => <SubjectsView data={data} isSample={r.isSample} />}</Gate>;
+  return <Gate r={r} title="Subjects">{(data) => <SubjectsView data={data} />}</Gate>;
 }
 
-function SubjectsView({ data, isSample }: { data: Subject[]; isSample: boolean }) {
+function SubjectsView({ data }: { data: Subject[] }) {
   const [sel, setSel] = useState<Subject | null>(null);
   const cold = data.filter((s) => s.state === "Cold start").length;
   const personal = new Set(data.flatMap((s) => s.personalRules)).size;
   const best = [...data].sort((a, b) => b.winRate - a.winRate)[0];
   return (
     <Page>
-      <PageHeader title="Subjects" sub="Each wallet or strategy your agent trades for keeps its own memory." sample={isSample}>
+      <PageHeader title="Subjects" sub="Each wallet or strategy your agent trades for keeps its own memory.">
         {isLive ? null : (
           <button type="button" className="btn btn-ink">
             Add subject

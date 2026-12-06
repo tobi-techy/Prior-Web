@@ -9,7 +9,7 @@ import { PriorApiError } from "@/lib/api/errors";
 import { mapCreatedKey } from "@/lib/api/map/keys";
 import { key as resourceKey } from "@/lib/api/resources";
 import { Badge } from "@/components/ui/badge";
-import { Chip, ScopeChip, SampleChip } from "@/components/ui/chip";
+import { Chip, ScopeChip } from "@/components/ui/chip";
 import { CopyButton } from "@/components/ui/copy-id";
 import { Icon } from "@/components/ui/icon";
 import { SlideOver } from "@/components/ui/slide-over";
@@ -63,10 +63,10 @@ function KeyMenu({ k, onRevoke }: { k: ApiKey; onRevoke: () => void }) {
 /** API keys: one key per use, scoped, revocable. Create shows the full key once. */
 export function ApiKeys() {
   const r = useKeys();
-  return <Gate r={r} title="API keys">{(data) => <ApiKeysView data={data} isSample={r.isSample} />}</Gate>;
+  return <Gate r={r} title="API keys">{(data) => <ApiKeysView data={data} />}</Gate>;
 }
 
-function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) {
+function ApiKeysView({ data }: { data: ApiKey[] }) {
   const agentName = useAgentName();
   const { mutate } = useSWRConfig();
   // Sample mode keeps edits in local state; live mode always renders the API's list.
@@ -102,7 +102,7 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
       return;
     }
     const full = `pr_${form.env}_8c1e${"0123456789abcdef".repeat(2).slice(0, 28)}`;
-    setCreated({ full, row: { id: `k${keys.length}`, name: form.name.trim(), kind: "user", env: form.env, last4: full.slice(-4), scopes: form.scopes, lastUsedMin: null, lastUsedAt: null, createdBy: "tobi@", created: "3 Dec" } });
+    setCreated({ full, row: { id: `k${keys.length}`, name: form.name.trim(), kind: "user", env: form.env, last4: full.slice(-4), scopes: form.scopes, lastUsedMin: null, lastUsedAt: null, createdBy: "you", created: "3 Dec" } });
   };
   /** POST /v1/keys/{id}/revoke in live mode; local in sample mode. */
   const revoke = async (k: ApiKey) => {
@@ -128,7 +128,6 @@ function ApiKeysView({ data, isSample }: { data: ApiKey[]; isSample: boolean }) 
         <p className="h min-w-0 truncate">
           {keys.length} keys, {active.length} active. Last used {isLive ? (lastDay ?? "never") : relMinutes(last)}.
         </p>
-        <SampleChip show={isSample} />
         <button
           type="button"
           className="btn btn-ink ml-auto"

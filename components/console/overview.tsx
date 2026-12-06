@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useState } from "react";
 import { DailyBars } from "@/components/charts/daily-bars";
 import { HealthRing } from "@/components/charts/health-ring";
-import { SampleChip } from "@/components/ui/chip";
 import { Coin } from "@/components/ui/coin";
 import { Icon } from "@/components/ui/icon";
 import { Tabs } from "@/components/ui/tabs";
 import { Gate } from "@/components/data/screen-state";
+import { isLive } from "@/lib/api/config";
 import { useOverview } from "@/lib/hooks/data";
 import type { OverviewData } from "@/lib/types";
 import { useConsole } from "@/lib/state/console-context";
@@ -47,10 +47,10 @@ const H2 = ({ children, id }: { children: React.ReactNode; id?: string }) => (
 export function Overview() {
   const [range, setRange] = useState<Range>("7d");
   const r = useOverview(range);
-  return <Gate r={r} title="Overview">{(o) => <OverviewView o={o} isSample={r.isSample} range={range} setRange={setRange} />}</Gate>;
+  return <Gate r={r} title="Overview">{(o) => <OverviewView o={o} range={range} setRange={setRange} />}</Gate>;
 }
 
-function OverviewView({ o, isSample, range, setRange }: { o: OverviewData; isSample: boolean; range: Range; setRange: (r: Range) => void }) {
+function OverviewView({ o, range, setRange }: { o: OverviewData; range: Range; setRange: (r: Range) => void }) {
   const { openPanel, setAskOpen } = useConsole();
   const [approved, setApproved] = useState(false);
   const k = o.kpis;
@@ -69,7 +69,7 @@ function OverviewView({ o, isSample, range, setRange }: { o: OverviewData; isSam
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="flex items-center gap-2.5 text-2xl leading-8 font-semibold tracking-[-0.4px] text-ink">
-              Overview <SampleChip show={isSample} />
+              Overview
             </h1>
             <p className="mt-1 text-sub">How your agent is doing over the {k.when}, and what needs you.</p>
           </div>
@@ -133,7 +133,7 @@ function OverviewView({ o, isSample, range, setRange }: { o: OverviewData; isSam
               <Link href="/console/memory" className="inline-flex h-8 items-center rounded-lg border border-ink bg-ink px-3 text-sm font-medium text-on-ink hover:opacity-90">
                 Review rules
               </Link>
-              <OvButton onClick={() => setAskOpen(true)}>Ask Prior</OvButton>
+              {isLive ? null : <OvButton onClick={() => setAskOpen(true)}>Ask Prior</OvButton>}
             </div>
             <dl className="mt-5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2.5 border-t border-dashed border-ln pt-4">
               {o.healthFacts.map((f) => (

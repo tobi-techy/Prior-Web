@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Tabs } from "@/components/ui/tabs";
+import { isLive } from "@/lib/api/config";
 import { useWhoAmI } from "@/lib/hooks/data";
 import { Switch } from "./form";
 import { useThemeMode } from "./theme-toggle";
@@ -82,12 +83,18 @@ export function Settings() {
           <span className="card-t">Memory</span>
         </div>
         <div className="flex flex-col gap-3 p-4">
+          {isLive ? (
+            <p className="text-sub">Not tracked yet. The Prior API has no route to read or change memory settings, so the console does not show switches for them.</p>
+          ) : (
+            <>
           <Switch checked={honest} onChange={setHonest}>
             Time-honest recall: never read notes written after a decision
           </Switch>
           <Switch checked={autoPause} onChange={setAutoPause}>
             Auto-pause a rule when its 30-day excess drops below 0% after 10 fires
           </Switch>
+            </>
+          )}
         </div>
       </section>
       <section className="card">

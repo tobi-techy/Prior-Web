@@ -1,4 +1,5 @@
 /** Shared domain types. These mirror the Prior API objects the console reads. */
+import type { ExecutionProof } from "./proof";
 
 export type Decision = "Buy" | "Skip" | "Sized down" | "Sell" | "Bet yes" | "Bet no" | "Long" | "Short" | "Close";
 export type Outcome = "Win" | "Loss" | "Flat" | "Dump avoided" | "Runner missed" | "Rug" | "Resolved yes" | "Resolved no" | "Checking back";
@@ -30,6 +31,8 @@ export interface Case {
   excessPct?: number | null;
   /** True when the API marks the row synthetic (seeded or fixture data). */
   synthetic?: boolean;
+  /** On-chain proof of the execution. Undefined or null when the response carried no execution field. */
+  proof?: ExecutionProof | null;
 }
 
 /** One signal Prior read before deciding, against the rule limit it was checked with. */
@@ -85,6 +88,8 @@ export interface CaseDetail {
     command: string;
   };
   json: Record<string, unknown>;
+  /** On-chain proof of the execution: tx signature, explorer link, fill numbers. Absent in sample mode. */
+  proof?: ExecutionProof | null;
 }
 
 export type RuleStatus = "active" | "proposed" | "paused";
@@ -360,4 +365,40 @@ export interface HealthStatus {
   due: number | null;
   failed: number | null;
   deferred: number | null;
+}
+
+/** One price source the check-backs read, grouped by host from GET /v1/adapters. */
+export interface PriceSource {
+  host: string;
+  /** Distinct feed URLs on this host. */
+  feeds: number;
+  readings: number;
+  failed: number;
+  /** Newest sync, ISO when the API's time reads, else the API's own text. */
+  lastSync: string | null;
+  lastStatus: string | null;
+}
+
+/** This month's usage against the plan, from GET /v1/usage/summary. Null limits mean the plan has no cap. */
+export interface UsageSummary {
+  planName: string | null;
+  casesUsed: number;
+  casesLimit: number | null;
+  callsToday: number;
+  callsLimit: number | null;
+  errorsToday: number;
+  resetsAt: string;
+}
+
+/** One past eval run from GET /v1/evals. */
+export interface EvalRunRow {
+  id: string;
+  dataset: string;
+  mode: string;
+  knownAt: string;
+  cases: number;
+  /** Prior minus no memory, mean excess per paired trade, %. */
+  deltaPct: number | null;
+  ciLow: number | null;
+  ciHigh: number | null;
 }

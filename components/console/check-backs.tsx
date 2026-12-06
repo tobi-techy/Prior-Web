@@ -45,10 +45,10 @@ const verbFor = (d: Decision) => (d === "Skip" ? "Skipped" : d === "Sized down" 
 /** Check-backs: Prior revisits every trade, skips included, and settles it against SOL. */
 export function CheckBacks() {
   const r = useCheckBacks();
-  return <Gate r={r} title="Check-backs">{(lists) => <CheckBacksView lists={lists} isSample={r.isSample} />}</Gate>;
+  return <Gate r={r} title="Check-backs">{(lists) => <CheckBacksView lists={lists} />}</Gate>;
 }
 
-function CheckBacksView({ lists, isSample }: { lists: CheckBackLists; isSample: boolean }) {
+function CheckBacksView({ lists }: { lists: CheckBackLists }) {
   const { openPanel } = useConsole();
   const scroller = useViewScroller();
   const { dev } = useViewMode();
@@ -86,7 +86,7 @@ function CheckBacksView({ lists, isSample }: { lists: CheckBackLists; isSample: 
 
   return (
     <Page>
-      <PageHeader title="Check-backs" sub="Prior returns to every decision, including the trades it refused, and scores it against simply holding SOL." sample={isSample}>
+      <PageHeader title="Check-backs" sub="Prior returns to every decision, including the trades it refused, and scores it against simply holding SOL.">
         <ViewModeToggle />
       </PageHeader>
       <p className="mb-4 max-w-[860px] text-xl leading-7 font-medium tracking-[-0.3px] text-sub">
