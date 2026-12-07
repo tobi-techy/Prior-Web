@@ -125,7 +125,7 @@ export async function loadDemoReplay(): Promise<ActionResult<ProvisionReplay>> {
     revalidatePath("/console", "layout");
     return { ok: true, data: replay };
   } catch (e) {
-    if (e instanceof PriorApiError && e.status === 409) return { ok: false, type: "conflict", error: "This agent already holds cases, so the demo replay was not copied." };
+    if (e instanceof PriorApiError && e.status === 409) return { ok: false, type: "conflict", error: "This agent already holds cases of its own, so the demo replay was not copied." };
     return failure(e);
   }
 }

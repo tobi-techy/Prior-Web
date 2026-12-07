@@ -98,7 +98,7 @@ function LiveSetup() {
           ) : (
             <div className="mt-4 border-t border-ln pt-4">
               <p className="mb-2.5 text-sub">Reading the console before your agent records anything? Fill it from the demo replay.</p>
-              <LoadReplay hint="Cases, check-backs, rules and one replay report, copied from the demo agent." />
+              <LoadReplay hint="The newest few hundred demo cases with their check-backs, plus its rules and one replay report." />
             </div>
           )}
         </Step>

@@ -219,7 +219,7 @@ function EvalsView({ report }: { report: EvalReport | null }) {
             <p className="h">No eval has run yet</p>
             <p className="text-sub">A replay needs settled cases. This agent has none yet, so the report has nothing to walk.</p>
             <div className="mt-4">
-              <LoadReplay label="Fill this agent from the demo replay" hint="Copies the demo agent's cases, rules and report onto this agent. Refused once this agent holds cases of its own." />
+              <LoadReplay label="Fill this agent from the demo replay" hint="Copies the newest few hundred of the demo agent's cases, its rules and its report. Refused once this agent holds cases of its own." />
             </div>
             <pre className="code mx-auto mt-4 max-w-[520px] text-left">prior eval run evals/dataset.json --db prior.db --agent your_agent</pre>
           </div>
