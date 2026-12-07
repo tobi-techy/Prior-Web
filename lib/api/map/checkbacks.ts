@@ -13,10 +13,11 @@ export const parseCheckBackJoinedPage = (json: unknown) => CheckBackJoinedPageSc
 export function mapCheckBackJoined(cb: ApiCheckBackJoined, now: number = Date.now()): CheckBack {
   const settled = cb.status === "settled";
   const failed = cb.status === "failed";
+  const expired = cb.status === "expired";
   const due = minutesUntil(cb.due_at, now);
   const start = Date.parse(cb.case.decided_at);
   const span = Date.parse(cb.due_at) - start;
-  const progress = settled ? 100 : span > 0 ? Math.max(0, Math.min(100, Math.round(((now - start) / span) * 100))) : 0;
+  const progress = settled || expired ? 100 : span > 0 ? Math.max(0, Math.min(100, Math.round(((now - start) / span) * 100))) : 0;
 
   return {
     id: cb.id,
@@ -33,11 +34,11 @@ export function mapCheckBackJoined(cb: ApiCheckBackJoined, now: number = Date.no
         : { kind: "agent", handle: "agent:own", plain: "no recalled rule matched, so the agent's own reasoning decided" },
     horizon: cb.horizon,
     progress,
-    due: settled ? `settled ${relative(cb.known_at, now)}` : failed ? `check failed ${relative(cb.known_at, now)}` : due < 0 ? `Overdue ${relative(cb.due_at, now).replace(" ago", "")}` : relative(cb.due_at, now),
+    due: settled ? `settled ${relative(cb.known_at, now)}` : failed ? `check failed ${relative(cb.known_at, now)}` : expired ? `window closed ${relative(cb.known_at, now)}` : due < 0 ? `Overdue ${relative(cb.due_at, now).replace(" ago", "")}` : relative(cb.due_at, now),
     dueInMin: due,
     dueAt: watLong(cb.due_at),
     subject: cb.case.subject_id ?? "",
-    status: settled ? "Settled" : failed ? "Failed" : due < 0 ? "Overdue" : "Checking back",
+    status: settled ? "Settled" : failed ? "Failed" : expired ? "Expired" : due < 0 ? "Overdue" : "Checking back",
     price: { decision: cb.price.at_decision, now: cb.price.at_check, settle: settled ? cb.price.at_check : null },
     sol: { decision: cb.sol.at_decision, end: cb.sol.at_check },
     tokenMovePct: cb.token_move_pct,
@@ -49,7 +50,9 @@ export function mapCheckBackJoined(cb: ApiCheckBackJoined, now: number = Date.no
       ? { kind: "counted", text: "Settled. This case now counts as evidence for the next distillation pass." }
       : failed
         ? { kind: "pending", text: cb.error ? `Last read failed: ${cb.error}. The worker retries on its own.` : "The last read failed. The worker retries on its own." }
-        : { kind: "pending", text: "Waiting for the horizon to end." },
+        : expired
+          ? { kind: "pending", text: "The horizon closed before the worker could read a price, so this check-back expired and counts for neither side." }
+          : { kind: "pending", text: "Waiting for the horizon to end." },
     timeline: {
       saw: watLong(cb.case.seen_at),
       decided: watLong(cb.case.decided_at),

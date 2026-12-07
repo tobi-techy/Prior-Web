@@ -195,7 +195,7 @@ export interface CheckBack {
   /** Full due time with zone. */
   dueAt: string;
   subject: string;
-  status: "Checking back" | "Overdue" | "Settled" | "Failed";
+  status: "Checking back" | "Overdue" | "Settled" | "Failed" | "Expired";
   /** Token price at decision and at the check (from the API; null when it read none). */
   price: { decision: number | null; now: number | null; settle: number | null };
   /** SOL at decision and at the check. */
