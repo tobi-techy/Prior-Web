@@ -20,6 +20,16 @@ export function SampleChip({ show }: { show: boolean }) {
   );
 }
 
+/** Marks a case the API calls synthetic or recorded in `env: test`: seeded demo data, no on-chain trade. */
+export function SyntheticChip({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <span className="sample-chip" title="Synthetic case: seeded demo data, not a real decision, so there is no on-chain execution to show.">
+      Synthetic
+    </span>
+  );
+}
+
 /** Marks a screen or section the Prior API does not serve yet. Its content is illustrative. */
 export function PreviewChip({ note = "Not served by the Prior API yet. Shown for layout only." }: { note?: string }) {
   return (

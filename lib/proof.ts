@@ -21,6 +21,28 @@ export interface ExecutionProof {
 
 const SOLSCAN_TX = "https://solscan.io/tx/";
 
+const EXPLORER_NAMES: Record<string, string> = {
+  "solscan.io": "Solscan",
+  "explorer.solana.com": "Solana Explorer",
+  "solana.fm": "SolanaFM",
+};
+
+/** The name to put after "View on" for an explorer link: Solscan, Solana Explorer, SolanaFM, else its host. */
+export function explorerName(url: string | null | undefined): string {
+  if (!url) return "Solscan";
+  try {
+    const host = new URL(url).hostname.replace(/^www\./, "");
+    return EXPLORER_NAMES[host] ?? host;
+  } catch {
+    return "Solscan";
+  }
+}
+
+/** True for a case the API calls synthetic or recorded in `env: test`: seeded data with no real trade behind it. */
+export function isDemoCase(c: { synthetic?: boolean; env?: "test" | "live" }): boolean {
+  return Boolean(c.synthetic || c.env === "test");
+}
+
 /** First 4 and last 4 characters of a signature, joined by an ellipsis. Short values stay whole. */
 export function shortSig(sig: string): string {
   const s = sig.trim();

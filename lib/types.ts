@@ -31,6 +31,8 @@ export interface Case {
   excessPct?: number | null;
   /** True when the API marks the row synthetic (seeded or fixture data). */
   synthetic?: boolean;
+  /** The API's env for this case; `test` cases are demo data even when they are not marked synthetic. */
+  env?: "test" | "live";
   /** On-chain proof of the execution. Undefined or null when the response carried no execution field. */
   proof?: ExecutionProof | null;
 }
@@ -90,6 +92,8 @@ export interface CaseDetail {
   json: Record<string, unknown>;
   /** On-chain proof of the execution: tx signature, explorer link, fill numbers. Absent in sample mode. */
   proof?: ExecutionProof | null;
+  /** Seeded or `env: test` case: the panel says Synthetic instead of showing its execution. */
+  synthetic?: boolean;
 }
 
 export type RuleStatus = "active" | "proposed" | "paused";

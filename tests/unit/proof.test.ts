@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mapCase, mapCaseDetail, parseCase, parseCasePage, parseCaseSummaryPage } from "@/lib/api/map/cases";
 import { ruleIndex } from "@/lib/api/map/rules";
 import { CaseSchema, ExecutionSchema } from "@/lib/api/schemas";
-import { explorerUrlFor, proofLabel, proofOf, shortSig, statusLabel } from "@/lib/proof";
+import { explorerName, explorerUrlFor, isDemoCase, proofLabel, proofOf, shortSig, statusLabel } from "@/lib/proof";
 import { fixture } from "./fixtures";
 
 const SIG = "5VERv8NMvzbJMEkV8xnrLkEaWRtSz9CosKDYjCJjBRnbJLgp8uirBgmQpjKhoR4tjF3ZpRzrFmBV6UjKdiSZkQUW";
@@ -77,5 +77,32 @@ describe("signature display", () => {
     expect(detail.snapshot.some((s) => s.label === "Execution")).toBe(false);
     const paper = mapCaseDetail(parseCase(raw(null)), null, ruleIndex([]), null, null);
     expect(paper.proof).toMatchObject({ status: "paper", txSig: null });
+  });
+});
+
+describe("synthetic cases and explorer labels", () => {
+  it("names the explorer from the link itself, and defaults to Solscan", () => {
+    expect(explorerName(`https://solscan.io/tx/${SIG}`)).toBe("Solscan");
+    expect(explorerName(`https://explorer.solana.com/tx/${SIG}?cluster=devnet`)).toBe("Solana Explorer");
+    expect(explorerName(`https://solana.fm/tx/${SIG}`)).toBe("SolanaFM");
+    expect(explorerName("https://www.solscan.io/tx/abc")).toBe("Solscan");
+    expect(explorerName("https://my-explorer.example/tx/abc")).toBe("my-explorer.example");
+    expect(explorerName(null)).toBe("Solscan");
+    expect(explorerName("not a url")).toBe("Solscan");
+  });
+
+  it("treats synthetic rows and env test rows as demo data", () => {
+    expect(isDemoCase({ synthetic: true, env: "live" })).toBe(true);
+    expect(isDemoCase({ synthetic: false, env: "test" })).toBe(true);
+    expect(isDemoCase({ synthetic: false, env: "live" })).toBe(false);
+    expect(isDemoCase({})).toBe(false);
+  });
+
+  it("carries env onto the row and the synthetic flag onto the panel", () => {
+    const seeded = mapCase(parseCase({ ...raw(null), synthetic: true, env: "test" }));
+    expect(seeded.synthetic).toBe(true);
+    expect(seeded.env).toBe("test");
+    expect(mapCaseDetail(parseCase({ ...raw(null), synthetic: true }), null, ruleIndex([]), null, null).synthetic).toBe(true);
+    expect(mapCaseDetail(parseCase({ ...raw(null), synthetic: false, env: "live" }), null, ruleIndex([]), null, null).synthetic).toBe(false);
   });
 });

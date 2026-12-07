@@ -6,7 +6,7 @@ import { proofOf } from "@/lib/proof";
 import type { Case, CaseDetail, DecisionInput } from "@/lib/types";
 
 /** A case as GET /v1/cases?fields=summary returns it, or the full case from GET /v1/cases/{id}. */
-export type CaseLike = Pick<ApiCaseSummary, "id" | "subject_id" | "kind" | "action" | "instrument" | "decided_at" | "size" | "warnings" | "synthetic"> & { outcome: CaseOutcome; execution?: ApiExecution | null };
+export type CaseLike = Pick<ApiCaseSummary, "id" | "subject_id" | "kind" | "action" | "instrument" | "decided_at" | "size" | "warnings" | "synthetic" | "env"> & { outcome: CaseOutcome; execution?: ApiExecution | null };
 
 /** One Case row for the Cases table. */
 export function mapCase(c: CaseLike): Case {
@@ -30,6 +30,7 @@ export function mapCase(c: CaseLike): Case {
     pnlPct: o?.pnl_pct ?? null,
     excessPct: o ? excessReturnOf(o) : null,
     synthetic: c.synthetic,
+    env: c.env,
     proof: proofOf(c.execution),
   };
 }
@@ -172,6 +173,7 @@ export function mapCaseDetail(
     },
     json: c as unknown as Record<string, unknown>,
     proof: proofOf(c.execution),
+    synthetic: c.synthetic || c.env === "test",
   };
 }
 
