@@ -60,7 +60,8 @@ test("overview shows the API's metrics and replay health", async ({ page }) => {
   // With no replays in the window the screen says so instead of "0 of 0".
   const w = await open(page, "overview", (p) => p.getByText(total ? `${passed} of ${total} replays pass` : "No replays yet"));
   await expect(page.getByText(String(s.truth.tradesTaken), { exact: true }).first()).toBeVisible();
-  await expect(page.getByRole("cell", { name: symbols() }).first()).toBeVisible();
+  // The timeline draws each recent case as a decision bar named for its coin.
+  await expect(page.getByRole("group", { name: /Cases in the/ }).getByRole("button", { name: new RegExp(`\\$(${s.truth.latestDaySymbols.map(esc).join("|")})\\b`) }).first()).toBeAttached();
   await expectClean(page, w);
 });
 
