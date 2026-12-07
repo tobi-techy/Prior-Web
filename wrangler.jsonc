@@ -26,15 +26,15 @@
   "observability": {
     "enabled": true
   },
-  // Postgres for accounts (AUTH_MODE=multi). Create the config once against the origin database, then
-  // drop its id in here; the console reads the connection string per request and never shares a socket:
+  // Postgres for accounts (AUTH_MODE=multi). The origin is a Neon project; Hyperdrive pools it and the
+  // console reads the connection string per request, never sharing a socket:
   //   pnpm exec wrangler hyperdrive create prior-console --connection-string="postgres://user:pass@host/db"
-  // "hyperdrive": [
-  //   {
-  //     "binding": "HYPERDRIVE",
-  //     "id": "<id printed by the command above>"
-  //   }
-  // ],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "a9cd897ae8f44bf2b3d2299019f8e03e"
+    }
+  ],
   //
   // Secrets, set once each with `pnpm exec wrangler secret put <NAME>` and kept across deploys:
   //   PRIOR_API_KEY        reads the Prior API; without it the console shows a setup page
