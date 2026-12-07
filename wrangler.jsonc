@@ -32,7 +32,9 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "a9cd897ae8f44bf2b3d2299019f8e03e"
+      "id": "a9cd897ae8f44bf2b3d2299019f8e03e",
+      // Only read by `wrangler dev` and the OpenNext deploy step's local proxy; production uses the pool.
+      "localConnectionString": "postgres://localhost:5432/prior"
     }
   ],
   //
