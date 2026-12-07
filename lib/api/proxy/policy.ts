@@ -75,15 +75,19 @@ export function policyFor(method: string, path: string): Policy | null {
   return rule ? { cacheControl: cacheControl(rule), freshMs: rule.fresh * 1000 } : null;
 }
 
+/** The two POSTs the API files under its `read` scope: neither writes a row. */
+const READ_POST = [/^\/v1\/recall$/, /^\/v1\/cases\/[^/]+\/replay$/];
+
 /**
  * Single mode forwards every call with one server key: the console deployment's own secret, which may
  * carry `read`, `recall` and `admin`. Unless writes are explicitly enabled it is read-only, so an
- * anonymous visitor cannot mint keys, revoke them, approve rules or replay cases through it. Recall is
- * allowed because it reads: it never writes a case.
+ * anonymous visitor cannot mint keys, revoke them or approve rules through it. Recall and replay are
+ * allowed because they read: recall never writes a case, and replay audits one against history, so a
+ * read-only console can still show the lookahead audit rather than a panel that failed to load.
  */
 export function singleModeAllows(method: string, path: string, writes: boolean): boolean {
   if (method === "GET") return true;
-  if (method === "POST" && path === "/v1/recall") return true;
+  if (method === "POST" && READ_POST.some((r) => r.test(path))) return true;
   return writes;
 }
 

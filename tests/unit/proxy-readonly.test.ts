@@ -38,13 +38,14 @@ afterEach(() => {
 });
 
 describe("single-mode policy", () => {
-  it("allows every policy read and recall, nothing else, while writes are off", () => {
+  it("allows every policy read, recall and replay, nothing else, while writes are off", () => {
     expect(singleModeAllows("GET", "/v1/cases", false)).toBe(true);
     expect(singleModeAllows("GET", "/v1/keys", false)).toBe(true);
     expect(singleModeAllows("POST", "/v1/recall", false)).toBe(true);
+    // The API registers both under its read scope, so a read-only console keeps the case panel whole.
+    expect(singleModeAllows("POST", "/v1/cases/case_1/replay", false)).toBe(true);
     expect(singleModeAllows("POST", "/v1/keys", false)).toBe(false);
     expect(singleModeAllows("POST", "/v1/keys/key_1/revoke", false)).toBe(false);
-    expect(singleModeAllows("POST", "/v1/cases/case_1/replay", false)).toBe(false);
     expect(singleModeAllows("POST", "/v1/rules/rule_1/approve", false)).toBe(false);
   });
 
@@ -79,13 +80,22 @@ describe("single-mode console proxy", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("still refuses keys, replay and the rule gate", async () => {
+  it("still refuses keys and the rule gate", async () => {
     mockUpstream();
     const { proxy } = await load();
-    for (const path of ["/v1/keys", "/v1/cases/case_1/replay", "/v1/rules/rule_1/approve"]) {
+    for (const path of ["/v1/keys", "/v1/rules/rule_1/approve"]) {
       expect((await proxy(post(path), segs(path))).status).toBe(403);
     }
     expect(calls).toHaveLength(0);
+  });
+
+  it("forwards a case replay, which the API reads", async () => {
+    mockUpstream({ passed: 1, total: 1, replay_match: true, violations: [], trace_id: "tr_replay_case_1" });
+    const { proxy } = await load();
+    const res = await proxy(post("/v1/cases/case_1/replay", {}), segs("/v1/cases/case_1/replay"));
+    expect(res.status).toBe(200);
+    expect(calls.map((c) => c.url)).toEqual([`${API}/v1/cases/case_1/replay`]);
+    expect(calls[0]!.init.method).toBe("POST");
   });
 
   it("forwards recall and every read so the console still works", async () => {
