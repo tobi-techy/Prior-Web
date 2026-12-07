@@ -13,6 +13,7 @@ import { LineTabs } from "@/components/ui/tabs";
 import { EVAL_ARMS, EVAL_DATASETS, EVAL_HISTORY, EVAL_MODELS } from "@/lib/data/evals";
 import { useEvalReport, useEvalRuns } from "@/lib/hooks/data";
 import { Field, Select, Switch } from "./form";
+import { LoadReplay } from "./load-replay";
 import { Page, PageHeader } from "./page-header";
 
 const CLI = `prior eval run \\
@@ -216,8 +217,11 @@ function EvalsView({ report }: { report: EvalReport | null }) {
         ) : (
           <div className="card px-6 py-10 text-center">
             <p className="h">No eval has run yet</p>
-            <p className="text-sub">Run the walk-forward replay once and its report lands here.</p>
-            <pre className="code mx-auto mt-3 max-w-[520px] text-left">prior eval run evals/dataset.json --db prior.db --agent your_agent</pre>
+            <p className="text-sub">A replay needs settled cases. This agent has none yet, so the report has nothing to walk.</p>
+            <div className="mt-4">
+              <LoadReplay label="Fill this agent from the demo replay" hint="Copies the demo agent's cases, rules and report onto this agent. Refused once this agent holds cases of its own." />
+            </div>
+            <pre className="code mx-auto mt-4 max-w-[520px] text-left">prior eval run evals/dataset.json --db prior.db --agent your_agent</pre>
           </div>
         )
       ) : (
