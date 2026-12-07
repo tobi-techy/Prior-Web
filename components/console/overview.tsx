@@ -434,9 +434,9 @@ function OutcomesCard({ b, m }: { b: Bundle; m: OverviewModel }) {
         <h2 className="text-base leading-6 font-semibold tracking-[-0.2px] text-ink">Outcomes</h2>
         <span className="text-sub">{RANGE_WORDS[m.range].replace(/^./, (c) => c.toUpperCase())}</span>
       </div>
-      <dl className="mt-4 grid grid-cols-4 max-[1180px]:grid-cols-2 max-[1180px]:gap-y-4">
+      <dl className="mt-4 grid grid-cols-2 gap-y-5">
         {stats.map((s, i) => (
-          <div key={s.label} className={`min-w-0 border-ln px-4 first:pl-0 ${i ? "border-l" : ""} max-[1180px]:[&:nth-child(3)]:border-l-0 max-[1180px]:[&:nth-child(3)]:pl-0`}>
+          <div key={s.label} className={`min-w-0 border-ln ${i % 2 ? "border-l pl-5" : "pr-5"}`}>
             <dt className="text-sub">{s.label}</dt>
             <dd className="mt-1 text-2xl leading-8 font-semibold tracking-[-0.5px] text-ink tabular-nums">{s.value}</dd>
             <dd className="mt-0.5 font-mono text-[11px] leading-4 text-sub">{s.ctx}</dd>

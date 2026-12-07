@@ -70,7 +70,7 @@ export function checkIndex(cbs: readonly CheckBack[]): Map<string, CheckInfo> {
       id: cb.id,
       dueMs: Number.isNaN(due) ? null : due,
       checkedMs: Number.isNaN(checked) ? null : checked,
-      handle: rulish && cb.decidedBy.handle ? cb.decidedBy.handle : null,
+      handle: rulish && cb.decidedBy.handle ? cb.decidedBy.handle.replace(/^(rule|playbook|screen|neighbour):/, "") : null,
       plain: cb.decidedBy.plain || null,
       horizon: cb.horizon || null,
     });

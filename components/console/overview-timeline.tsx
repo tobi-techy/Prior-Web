@@ -11,7 +11,7 @@ const TRACK_GAP = 4;
 const LANE_PAD = 8;
 const TRACKS = 2;
 const LANE_H = LANE_PAD * 2 + TRACKS * TRACK_H + (TRACKS - 1) * TRACK_GAP;
-const AXIS_H = 28;
+const AXIS_H = 40;
 const TIP_W = 300;
 
 /** Hatched fill for anything still checking back: blue, the console's checking-back colour. */
@@ -232,7 +232,8 @@ export function DecisionTimeline({ model, range, setRange, onOpen }: { model: Ov
               <div aria-hidden="true" className="pointer-events-none absolute border-l border-dotted border-sub" style={{ left: `${fx(hovered.decidedMs) * 100}%`, top: LANE_H / 2, height: height - LANE_H }} />
             ) : null}
 
-            {bars.map(barEl)}
+            {/* ticks under labelled bars, so a crowded window never covers a label */}
+            {[...bars].sort((a, z) => Number(!!a.label) - Number(!!z.label)).map(barEl)}
 
             {/* now */}
             <div aria-hidden="true" className="pointer-events-none absolute w-px bg-ink" style={{ left: `${nowX * 100}%`, top: -4, height: height + 4 }}>
