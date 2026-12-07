@@ -74,3 +74,20 @@ export function policyFor(method: string, path: string): Policy | null {
   const rule = RULES.find((r) => r.method === method && r.pattern.test(path));
   return rule ? { cacheControl: cacheControl(rule), freshMs: rule.fresh * 1000 } : null;
 }
+
+/**
+ * Single mode forwards every call with one server key: the console deployment's own secret, which may
+ * carry `read`, `recall` and `admin`. Unless writes are explicitly enabled it is read-only, so an
+ * anonymous visitor cannot mint keys, revoke them, approve rules or replay cases through it. Recall is
+ * allowed because it reads: it never writes a case.
+ */
+export function singleModeAllows(method: string, path: string, writes: boolean): boolean {
+  if (method === "GET") return true;
+  if (method === "POST" && path === "/v1/recall") return true;
+  return writes;
+}
+
+/** CONSOLE_ALLOW_WRITES=1 turns single mode's write paths and the console's write buttons back on. */
+export function writesEnabled(): boolean {
+  return /^(1|true|yes|on)$/i.test((process.env.CONSOLE_ALLOW_WRITES ?? "").trim());
+}

@@ -17,6 +17,7 @@ import { Term } from "@/components/ui/term";
 import { R14_EVIDENCE } from "@/lib/data/rules";
 import { evidenceWords, usd } from "@/lib/evidence";
 import type { Rule, RuleVersion } from "@/lib/types";
+import { useConsole } from "@/lib/state/console-context";
 import { useViewMode } from "@/lib/view-mode";
 import { ViewModeToggle } from "./view-mode-toggle";
 import { EdgeTrack } from "@/components/charts/edge-track";
@@ -81,6 +82,7 @@ function EvidenceTable({ rows, onOpen }: { rows: readonly { coin: string; token:
 /** Rule slide-over: record, condition, effect, why, safety, evidence, versions, JSON and API. */
 export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | null; open: boolean; onClose: () => void; onOpenCase: (id: string) => void }) {
   const { dev } = useViewMode();
+  const { writes } = useConsole();
   const [tab, setTab] = useState<Tab>("overview");
   const [api, setApi] = useState<"0" | "1" | "2">("0");
   const [toast, setToast] = useState("");
@@ -179,7 +181,9 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
               </>
             ) : null}
           </p>
-          {isLive ? (
+          {!writes ? (
+            <span className="text-xs text-sub">Read only: rule changes are disabled here.</span>
+          ) : isLive ? (
             rule.status === "active" ? (
               <button type="button" className="btn" onClick={() => void run("pause")}>
                 Pause {rule.id}

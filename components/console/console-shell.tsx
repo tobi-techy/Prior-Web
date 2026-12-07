@@ -13,6 +13,7 @@ import { Sidebar, type SidebarAgent, type SidebarUser } from "./sidebar";
 import { AsOfBar, TopBar } from "./top-bar";
 
 interface ShellProps {
+  writes?: boolean;
   user: SidebarUser | null;
   agents: SidebarAgent[];
   activeAgentId: string | null;
@@ -50,10 +51,11 @@ export function ConsoleShell({
   activeAgentId = null,
   guest = false,
   guestWarming = false,
+  writes = true,
 }: { children: ReactNode; guest?: boolean } & Partial<ShellProps>) {
   return (
     <GuestProvider guest={guest}>
-      <ConsoleProvider>
+      <ConsoleProvider writes={writes}>
         <ViewModeProvider>
           <Frame user={user} agents={agents} activeAgentId={activeAgentId} guestWarming={guestWarming}>
             {children}

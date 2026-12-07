@@ -13,6 +13,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Coin, VenueLogo } from "@/components/ui/coin";
 import { Term } from "@/components/ui/term";
 import { API_SNIPPETS } from "@/lib/data/api-snippets";
+import { useConsole } from "@/lib/state/console-context";
 import { useGuest } from "@/lib/state/guest-context";
 import type { CaseDetail, DecisionInput } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
@@ -37,6 +38,7 @@ function Kv({ label, children }: { label: React.ReactNode; children: React.React
 export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOpenCase, onOpenRule }: { detail: CaseDetail | null; loading?: string | null; open: boolean; onClose: () => void; onPrev?: () => void; onNext?: () => void; onOpenCase: (id: string) => void; onOpenRule: (id: string) => void }) {
   const { dev } = useViewMode();
   const guest = useGuest();
+  const { writes } = useConsole();
   const [tab, setTab] = useState<Tab>("overview");
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
   const [override, setOverride] = useState<Record<string, "retire" | "keep">>({});
@@ -294,7 +296,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                 <div className="mb-2.5 flex gap-2">
                   <button
                     type="button"
-                    className="btn"
+                    className={`btn ${writes ? "" : "hidden"}`}
                     disabled={guest}
                     title={guest ? "Sign in to do this" : undefined}
                     onClick={() => {
@@ -305,7 +307,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   >
                     Run replay again
                   </button>
-                  {isLive ? null : (
+                  {isLive || !writes ? null : (
                     <button type="button" className="btn">
                       Dispute
                     </button>

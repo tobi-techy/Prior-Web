@@ -109,6 +109,8 @@ export default async function globalSetup() {
     PRIOR_API_KEY: key,
     NEXT_PUBLIC_PRIOR_DATA: "live",
     NEXT_TELEMETRY_DISABLED: "1",
+    // Single mode is read-only by default; the e2e console drives the write buttons (keys, replay, gate).
+    CONSOLE_ALLOW_WRITES: "1",
   };
   if (process.env.E2E_SKIP_BUILD !== "1") {
     console.log("[e2e] next build");
