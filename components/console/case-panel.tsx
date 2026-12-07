@@ -275,10 +275,18 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   <Term k="lookahead">Lookahead audit</Term>
                 </p>
                 <p className="mb-1 flex gap-2 font-medium text-ink">
-                  <Icon name={detail.audit.passed ? "check" : "warn"} className={`mt-0.5 ${detail.audit.passed ? "text-win" : "text-warn"}`} />
-                  {detail.audit.passed ? "Passed." : "Failed."} {detail.replay.headline}
+                  <Icon
+                    name={detail.audit.state === "passed" ? "check" : detail.audit.state === "failed" ? "warn" : "info"}
+                    className={`mt-0.5 ${detail.audit.state === "passed" ? "text-win" : detail.audit.state === "failed" ? "text-warn" : "text-sub"}`}
+                  />
+                  {detail.audit.state === "passed" ? "Passed." : detail.audit.state === "failed" ? "Failed." : "Not run."}{" "}
+                  {detail.replay.headline}
                 </p>
-                <p className="mb-3 text-sub">{detail.audit.line}</p>
+                <p className="mb-3 text-sub">
+                  {detail.audit.state === "not_run" && !writes
+                    ? "This console is read-only, so it has not replayed this case. A replay records its result on the store, which a read-only console does not do."
+                    : detail.audit.line}
+                </p>
                 <Timeline cut={detail.replay.cutoffPct} ticks={detail.replay.ticks} />
                 {dev ? (
                 <dl className="mb-3.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-mono text-xs leading-4">

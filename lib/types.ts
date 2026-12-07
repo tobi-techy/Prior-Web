@@ -73,7 +73,7 @@ export interface CaseDetail {
   why: { headline: string; detail: string };
   inputs: DecisionInput[];
   nearest: SimilarCase[];
-  audit: { passed: boolean; line: string };
+  audit: { state: "passed" | "failed" | "not_run"; passed: boolean; line: string };
   trace: TraceStep[];
   snapshot: { label: string; value: string; venue?: string }[];
   recalled: { id: string; text: string; result: "Matched" | "Did not fire" }[];

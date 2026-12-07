@@ -127,6 +127,7 @@ export function mapCaseDetail(
     inputs,
     nearest,
     audit: {
+      state: replay ? (replay.passed ? "passed" : "failed") : "not_run",
       passed: replay?.passed ?? false,
       line: replay
         ? `Read ${replay.objects_touched} object${replay.objects_touched === 1 ? "" : "s"} known by the cutoff. ${hidden.length ? `Hidden as future: ${hidden.map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ")}.` : "Nothing later existed."}`

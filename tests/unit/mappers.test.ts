@@ -75,6 +75,16 @@ describe("cases", () => {
     expect(d.replay.command).toBe(`prior replay ${cases[0]!.id} --audit`);
   });
 
+  it("names an audit that never ran instead of calling it failed", () => {
+    const ran = mapCaseDetail(cases[0]!, parseReplay(fixture("replay")), index, null, null);
+    const unrun = mapCaseDetail(cases[0]!, null, index, null, null);
+
+    expect(ran.audit.state).toBe(ran.audit.passed ? "passed" : "failed");
+    // A read-only console never asks for the replay, so nothing ran and nothing failed.
+    expect(unrun.audit.state).toBe("not_run");
+    expect(unrun.audit.passed).toBe(false);
+  });
+
   it("reads the neighbours and the recall trace off the detail sub-routes", () => {
     const similar = parseSimilarPage(fixture("case-similar"));
     const trace = {
