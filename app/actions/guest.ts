@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { claimGuestSandbox } from "@/lib/api/server/session-keys";
 import { GUEST_COOKIE, GUEST_TTL_SECONDS, guestEnabled, guestIdFrom, mintGuestCookieValue } from "@/lib/auth/guest";
+import { entryHref } from "@/lib/auth/mode";
 
 /**
  * The only way into guest mode: start a signed guest session, claim the guest's sandbox, and land on
@@ -15,7 +16,7 @@ import { GUEST_COOKIE, GUEST_TTL_SECONDS, guestEnabled, guestIdFrom, mintGuestCo
  * wait for it: the console shows the demo agent and swaps in the sandbox once the poll finds it ready.
  */
 export async function continueAsGuest(): Promise<void> {
-  if (!guestEnabled()) redirect("/sign-in");
+  if (!guestEnabled()) redirect(entryHref());
   const store = await cookies();
   const value = mintGuestCookieValue();
   store.set(GUEST_COOKIE, value, {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authMode, safeNextPath, signInUrl } from "@/lib/auth/mode";
+import { authMode, entryHref, safeNextPath, signInUrl } from "@/lib/auth/mode";
 import { decide } from "@/lib/auth/middleware-policy";
 import { COOKIE_PREFIX } from "@/lib/auth/constants";
 
@@ -13,6 +13,13 @@ describe("auth mode", () => {
     expect(authMode()).toBe("single");
     vi.stubEnv("AUTH_MODE", "multi");
     expect(authMode()).toBe("multi");
+  });
+
+  it("sends a start link straight to the console when there are no accounts", () => {
+    vi.stubEnv("AUTH_MODE", "");
+    expect(entryHref()).toBe("/console/overview");
+    vi.stubEnv("AUTH_MODE", "multi");
+    expect(entryHref()).toBe("/sign-up");
   });
 
   it("only accepts a path on this site as the next destination", () => {

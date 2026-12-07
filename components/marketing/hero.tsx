@@ -2,6 +2,7 @@ import Link from "next/link";
 import { continueAsGuest } from "@/app/actions/guest";
 import { CopyPromptButton } from "./copy-buttons";
 import { HeroDashboard } from "./hero-dashboard";
+import { entryHref } from "@/lib/auth/mode";
 import { Logo } from "./logo";
 
 const WORKS = [
@@ -13,6 +14,7 @@ const WORKS = [
 ];
 
 export function Hero() {
+  const start = entryHref();
   return (
     <header className="mk-hero">
       <div className="mk-wrap mk-heroin">
@@ -27,7 +29,7 @@ export function Hero() {
               GitHub ↗
             </a>
           </div>
-          <Link className="mk-btn mk-btn--ink" href="/sign-up">
+          <Link className="mk-btn mk-btn--ink" href={start}>
             Start building →
           </Link>
         </nav>
@@ -40,7 +42,7 @@ export function Hero() {
             become Playbooks, losses become Rules, so it gets better the way real traders do.
           </p>
           <div className="mk-actions">
-            <Link className="mk-btn mk-btn--ink" href="/sign-up">
+            <Link className="mk-btn mk-btn--ink" href={start}>
               Start building for free →
             </Link>
             <CopyPromptButton label="Copy setup prompt" />
