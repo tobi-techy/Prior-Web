@@ -38,8 +38,18 @@ export const ProvisionAgentSchema = z.object({
 });
 export const ProvisionAgentPageSchema = z.object({ items: z.array(ProvisionAgentSchema) });
 
+/** POST /v1/provision/accounts/{id}/agents/{agent_id}/replay, 200. The demo replay copied onto the agent. */
+export const ProvisionReplaySchema = z.object({
+  id: z.string(),
+  base_agent_id: z.string(),
+  cases: z.number(),
+  rules: z.number(),
+  evals: z.number(),
+});
+
 export type ProvisionSessionKey = z.infer<typeof ProvisionSessionKeySchema>;
 export type ProvisionGuestSandbox = z.infer<typeof ProvisionGuestSandboxSchema>;
 export type ProvisionGuestSandboxPending = z.infer<typeof ProvisionGuestSandboxPendingSchema>;
 export type ProvisionAccount = z.infer<typeof ProvisionAccountSchema>;
 export type ProvisionAgent = z.infer<typeof ProvisionAgentSchema>;
+export type ProvisionReplay = z.infer<typeof ProvisionReplaySchema>;
