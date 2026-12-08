@@ -94,7 +94,7 @@ function sampleCases(sort: CaseSort, q: string, asOf: string): Case[] {
 
 /* ---------- screens ---------- */
 
-export function useOverview(range: OverviewRange = "7d"): Resource<OverviewData> {
+export function useOverview(range: OverviewRange = "30d"): Resource<OverviewData> {
   const asOf = useAsOfIso();
   const live = useMapped(isLive ? key.overview(range, asOf) : null, toOverview);
   return isLive ? live : sample({ ...OVERVIEW, kpis: SAMPLE_KPIS[range] });
