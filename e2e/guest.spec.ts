@@ -75,13 +75,6 @@ test("a guest whose sandbox is still being built reads the demo and swaps it in 
   await expect(page.getByRole("button", { name: `Open ${PROPOSED}` })).toContainText("Active");
 });
 
-test("the landing hero's live-console button reaches the same console", async ({ page }) => {
-  await page.goto(`${BASE}/`);
-  await page.getByRole("button", { name: /Try the live console/i }).click();
-  await page.waitForURL("**/console/overview");
-  await expectBanner(page);
-});
-
 test("Keys shows a guest no keys at all, and no way to make one", async ({ page }) => {
   await enterAsGuest(page);
   await page.goto(`${BASE}/console/keys`);

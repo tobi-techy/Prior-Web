@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { continueAsGuest } from "@/app/actions/guest";
+import { DOCS_URL, GITHUB_URL } from "@/lib/data/marketing";
 import { CopyPromptButton } from "./copy-buttons";
 import { HeroDashboard } from "./hero-dashboard";
 import { entryHref } from "@/lib/auth/mode";
 import { Logo } from "./logo";
+import { MarketingThemeToggle } from "./theme-toggle";
 
 const WORKS = [
   { id: "lg-claude", cls: "mk-lg--claude", label: "Claude Code" },
@@ -24,11 +25,14 @@ export function Hero() {
             <a href="#features">Features</a>
             <a href="#playbooks">Playbooks</a>
             <a href="#how">How it works</a>
-            <a href="#builders">Docs</a>
-            <a href="https://github.com/tobi-techy/Prior-Web" target="_blank" rel="noopener noreferrer">
+            <a href={DOCS_URL} target="_blank" rel="noopener">
+              Docs ↗
+            </a>
+            <a href={GITHUB_URL} target="_blank" rel="noopener">
               GitHub ↗
             </a>
           </div>
+          <MarketingThemeToggle />
           <Link className="mk-btn mk-btn--ink" href={start}>
             Start building →
           </Link>
@@ -47,11 +51,6 @@ export function Hero() {
             </Link>
             <CopyPromptButton label="Copy setup prompt" />
           </div>
-          <form action={continueAsGuest} className="mk-guest">
-            <button className="mk-btn mk-btn--sm" type="submit">
-              Try the live console →
-            </button>
-          </form>
           <p className="mk-hint">Paste it into Claude Code, Cursor or your agent to set up Prior.</p>
           <ul className="mk-works" aria-label="Works with">
             {WORKS.map((w) => (

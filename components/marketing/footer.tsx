@@ -1,3 +1,4 @@
+import { DOCS_URL, GITHUB_URL } from "@/lib/data/marketing";
 import { Logo } from "./logo";
 
 export function Footer() {
@@ -20,7 +21,9 @@ export function Footer() {
                   <a href="#how">How it works</a>
                 </li>
                 <li>
-                  <a href="#builders">Docs</a>
+                  <a href={DOCS_URL} target="_blank" rel="noopener">
+                    Docs ↗
+                  </a>
                 </li>
               </ul>
             </div>
@@ -34,7 +37,7 @@ export function Footer() {
                   <a href="#top">Writing</a>
                 </li>
                 <li>
-                  <a href="https://github.com/tobi-techy/Prior-Web" target="_blank" rel="noopener noreferrer">
+                  <a href={GITHUB_URL} target="_blank" rel="noopener">
                     GitHub ↗
                   </a>
                 </li>
