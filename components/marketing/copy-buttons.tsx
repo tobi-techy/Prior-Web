@@ -39,21 +39,3 @@ export function CopyPromptButton({ label }: { label: string }) {
     </button>
   );
 }
-
-/** Copies the text of a code block on the page. */
-export function CodeCopyButton({ targetId }: { targetId: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      className="mk-copy"
-      onClick={() => {
-        void copyText(document.getElementById(targetId)?.textContent ?? "");
-        setDone(true);
-        setTimeout(() => setDone(false), 1500);
-      }}
-    >
-      {done ? "Copied" : "Copy"}
-    </button>
-  );
-}
