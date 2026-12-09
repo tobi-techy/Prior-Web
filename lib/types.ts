@@ -90,6 +90,25 @@ export interface CaseDetail {
   json: Record<string, unknown>;
   /** On-chain proof of the execution: tx signature, explorer link, fill numbers. Absent in sample mode. */
   proof?: ExecutionProof | null;
+  /** ISO instant the agent decided. Drives the replay log's times. */
+  decidedAt?: string;
+  /** What the agent decided and on which token, for the replay log's Decide row. */
+  decision?: Decision;
+  token?: string;
+  /** Every scheduled check-back, in horizon order. */
+  checkBacks?: CaseCheckBack[];
+  /** Rules or playbooks this case produced once it settled. */
+  learned?: { id: string; kind: "rule" | "playbook" }[];
+}
+
+export interface CaseCheckBack {
+  horizon: string;
+  /** ISO instant it was due. */
+  dueAt: string;
+  status: "pending" | "settled" | "failed" | "expired";
+  /** Result word for a settled check-back ("−18%", "Win"). */
+  result?: string;
+  tone?: "win" | "loss";
 }
 
 export type RuleStatus = "active" | "proposed" | "paused";

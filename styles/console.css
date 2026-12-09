@@ -806,3 +806,23 @@
     border-color: var(--strong);
   }
 }
+
+/* Replay log: each row lands with a short fade and rise. */
+@keyframes rlog-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rlog-in {
+  animation: rlog-in 120ms ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rlog-in {
+    animation: none;
+  }
+}
