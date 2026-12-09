@@ -111,20 +111,26 @@ function Rail({ idx, last, item, laneStart, merge, lanes, current, reached }: { 
   );
 }
 
-const DOTS = 72;
-
 /** Dot-matrix progress: blue while the replay plays, then green (matched), red (lookahead) or grey (not run). */
 function DotBar({ pct, state }: { pct: number; state: "working" | "passed" | "failed" | "not_run" }) {
-  const on = Math.round((pct / 100) * DOTS);
+  const box = useRef<HTMLDivElement>(null);
+  const [cols, setCols] = useState(120);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => e && setCols(Math.max(20, Math.floor((e.contentRect.width + 2) / 5))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const on = Math.round((pct / 100) * cols);
   const fill = state === "working" ? "bg-[var(--bar)]" : state === "passed" ? "bg-win" : state === "failed" ? "bg-loss" : "bg-sub";
   return (
-    <div className="grid grid-flow-col grid-rows-3 gap-[2px]" style={{ gridTemplateColumns: `repeat(${DOTS}, minmax(0, 1fr))` }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-      {Array.from({ length: DOTS * 3 }, (_, i) => {
+    <div ref={box} className="grid grid-flow-col grid-rows-3 gap-[2px]" style={{ gridTemplateColumns: `repeat(${cols}, 3px)` }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+      {Array.from({ length: cols * 3 }, (_, i) => {
         const col = Math.floor(i / 3);
-        const lit = col < on;
         // a ragged leading edge, like a scan still landing
-        const edge = state === "working" && col === on && (i * 7) % 3 === 0;
-        return <span key={i} className={`aspect-square rounded-[1px] ${lit || edge ? fill : "bg-soft"} ${edge ? "opacity-60" : ""}`} />;
+        const edge = state === "working" && col === on && i % 2 === 0;
+        return <span key={i} className={`size-[3px] rounded-[1px] ${col < on || edge ? fill : "bg-ln"} ${edge ? "opacity-60" : ""}`} />;
       })}
     </div>
   );
