@@ -173,6 +173,21 @@ export function mapCaseDetail(
     },
     json: c as unknown as Record<string, unknown>,
     proof: proofOf(c.execution),
+    decidedAt: c.decided_at,
+    decision: row.decision,
+    token: row.token,
+    checkBacks: [...c.check_backs]
+      .sort((a, b) => Date.parse(a.due_at) - Date.parse(b.due_at))
+      .map((cb, i, all) => {
+        const lastSettled = all.map((x) => x.status).lastIndexOf("settled");
+        const last = !!o && i === lastSettled;
+        return {
+          horizon: cb.horizon,
+          dueAt: cb.due_at,
+          status: cb.status,
+          ...(last && o.pnl_pct != null ? { result: signedPct(o.pnl_pct, 1), tone: o.pnl_pct < 0 ? ("loss" as const) : ("win" as const) } : {}),
+        };
+      }),
   };
 }
 

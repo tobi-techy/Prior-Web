@@ -17,7 +17,7 @@ import { useConsole } from "@/lib/state/console-context";
 import { useGuest } from "@/lib/state/guest-context";
 import type { CaseDetail, DecisionInput } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
-import { Timeline } from "./timeline";
+import { ReplayLog } from "./replay-log";
 import { TxProof } from "./tx-proof";
 import { ViewModeToggle } from "./view-mode-toggle";
 
@@ -43,6 +43,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
   const [override, setOverride] = useState<Record<string, "retire" | "keep">>({});
   const [rerun, setRerun] = useState(false);
+  const [runId, setRunId] = useState(0);
   const { mutate } = useSWRConfig();
   if (!detail)
     return (
@@ -263,7 +264,10 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
               ))}
             </div>
           </div>
-          <div className="mt-[22px] rounded-[10px] border border-ln px-3.5 py-3" aria-live="polite">
+          <div className="mt-[22px]">
+            <ReplayLog detail={detail} runId={runId} busy={rerun} onOpenRule={onOpenRule} onOpenCase={onOpenCase} />
+          </div>
+          <div className="mt-3 px-0.5" aria-live="polite">
             {rerun ? (
               <p className="m-0 flex min-h-10 items-center gap-2 text-sub">
                 <span className="spin" />
@@ -271,23 +275,20 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
               </p>
             ) : (
               <>
-                <p className="lab mb-1.5">
-                  <Term k="lookahead">Lookahead audit</Term>
-                </p>
                 <p className="mb-1 flex gap-2 font-medium text-ink">
                   <Icon
                     name={detail.audit.state === "passed" ? "check" : detail.audit.state === "failed" ? "warn" : "info"}
                     className={`mt-0.5 ${detail.audit.state === "passed" ? "text-win" : detail.audit.state === "failed" ? "text-warn" : "text-sub"}`}
                   />
-                  {detail.audit.state === "passed" ? "Passed." : detail.audit.state === "failed" ? "Failed." : "Not run."}{" "}
-                  {detail.replay.headline}
+                  <span>
+                    <Term k="lookahead">Lookahead audit</Term> {detail.audit.state === "passed" ? "passed." : detail.audit.state === "failed" ? "failed." : "not run."} {detail.replay.headline}
+                  </span>
                 </p>
                 <p className="mb-3 text-sub">
                   {detail.audit.state === "not_run" && !writes
                     ? "This console is read-only, so it has not replayed this case. A replay records its result on the store, which a read-only console does not do."
                     : detail.audit.line}
                 </p>
-                <Timeline cut={detail.replay.cutoffPct} ticks={detail.replay.ticks} />
                 {dev ? (
                 <dl className="mb-3.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-mono text-xs leading-4">
                   {detail.replay.facts.map((f) => (
@@ -309,6 +310,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                     title={guest ? "Sign in to do this" : undefined}
                     onClick={() => {
                       setRerun(true);
+                      setRunId((n) => n + 1);
                       if (isLive) void mutate(resourceKey.replay(detail.id)).finally(() => setRerun(false));
                       else setTimeout(() => setRerun(false), 600);
                     }}
