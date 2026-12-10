@@ -64,7 +64,7 @@ function useBundle(range: OverviewRange): Resource<Bundle> {
 
 /** Overview: what Prior decided in the window, how it turned out, and what needs you next. */
 export function Overview() {
-  const [range, setRange] = useState<OverviewRange>("7d");
+  const [range, setRange] = useState<OverviewRange>("30d");
   const r = useBundle(range);
   return <Gate r={r} title="Overview">{(b) => <OverviewView b={b} range={range} setRange={setRange} />}</Gate>;
 }
