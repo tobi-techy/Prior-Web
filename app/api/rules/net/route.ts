@@ -51,7 +51,8 @@ export async function GET() {
   }
 
   const decided = rows.filter((r) => r.decided_by.kind === "rule");
-  const ids = [...new Set(decided.map((r) => r.case_id))];
+  // Rows now carry realised money; only older rows without it need a case read.
+  const ids = [...new Set(decided.filter((r) => r.pnl_usd == null).map((r) => r.case_id))];
   const selected = ids.slice(0, MAX_CASES);
 
   const details = new Map<string, ApiCase>();
@@ -74,6 +75,16 @@ export async function GET() {
   const inputs: RuleNetInput[] = [];
   for (const r of decided) {
     if (r.decided_by.kind !== "rule") continue;
+    if (r.pnl_usd != null) {
+      inputs.push({
+        ruleId: r.decided_by.rule_id,
+        action: r.case.action,
+        counterfactual: r.outcome === "saved" || r.outcome === "missed",
+        pnlUsd: r.pnl_usd,
+        feeUsd: r.fees_usd ?? null,
+      });
+      continue;
+    }
     const c = details.get(r.case_id);
     if (!c) continue;
     const outcome = c.outcome && c.outcome.status !== "pending" ? c.outcome : null;
@@ -90,6 +101,7 @@ export async function GET() {
     available: true,
     scanned: rows.length,
     cases: details.size,
+    fromRows: decided.filter((r) => r.pnl_usd != null).length,
     truncated: ids.length > selected.length || rows.length >= MAX_ROWS,
     rules: aggregateRuleNet(inputs),
   };

@@ -251,8 +251,15 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
               Based on <span className="font-mono text-tx">{rule.n}</span> settled cases.{" "}
               {rule.holdout ? (
                 <>
-                  On <span className="font-mono text-tx">{rule.holdout.n}</span> <Term k="holdout">holdout</Term> cases it never learned from, it {rule.holdout.excess >= 0 ? "beat" : "trailed"} SOL by{" "}
-                  <span className={`font-mono ${rule.holdout.excess >= 0 ? "text-win" : "text-loss"}`}>{Math.abs(rule.holdout.excess).toFixed(1)}%</span>.
+                  On <span className="font-mono text-tx">{rule.holdout.n}</span> <Term k="holdout">holdout</Term> cases it never learned from,{" "}
+                  {rule.holdout.excess == null ? (
+                    <>the API reported no mean edge for that slice.</>
+                  ) : (
+                    <>
+                      it {rule.holdout.excess >= 0 ? "beat" : "trailed"} SOL by{" "}
+                      <span className={`font-mono ${rule.holdout.excess >= 0 ? "text-win" : "text-loss"}`}>{Math.abs(rule.holdout.excess).toFixed(1)}%</span>.
+                    </>
+                  )}
                 </>
               ) : (
                 <>Not tested on <Term k="holdout">holdout</Term> cases yet.</>
@@ -263,7 +270,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
                 n={rule.n}
                 {rule.ci ? ` · 95% CI ${rule.ci[0].toFixed(2).replace("-", "−")}–${rule.ci[1].toFixed(2)}` : ""}
                 {rule.fdr != null ? ` · fdr=${rule.fdr.toFixed(2)}` : ""}
-                {rule.holdout ? ` · holdout n=${rule.holdout.n} excess=${rule.holdout.excess.toFixed(1)}%` : ""}
+                {rule.holdout ? ` · holdout n=${rule.holdout.n} excess=${rule.holdout.excess == null ? "—" : rule.holdout.excess.toFixed(1)}%` : ""}
               </p>
             ) : null}
           </Section>

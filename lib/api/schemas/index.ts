@@ -192,6 +192,9 @@ export const CheckBackJoinedSchema = z.object({
   excess_pct: nnum,
   outcome: z.enum(["saved", "missed", "correct_take", "bad_take"]).nullable(),
   effect_usd: nnum,
+  /** Realised P&L once the case settled, and the fee its execution recorded. Null means unknown. */
+  pnl_usd: nnum.optional(),
+  fees_usd: nnum.optional(),
 });
 export const CheckBackJoinedPageSchema = pageOf(CheckBackJoinedSchema);
 
@@ -258,7 +261,25 @@ export const RuleSchema = z.object({
   valid_to: ts.nullable(),
   known_at: ts,
   synthetic: z.boolean(),
-  stats: z.object({ fired: num, saved_usd: num, missed_usd: num, dumps_avoided: num, runners_missed: num, hit_rate: num }),
+  stats: z
+    .object({
+      fired: num,
+      saved_usd: num,
+      missed_usd: num,
+      dumps_avoided: num,
+      runners_missed: num,
+      hit_rate: num,
+      // The gate writes its measurement onto the version once; this is the same evidence Evals shows.
+      fires_7d: z.array(num).optional(),
+      mean_edge_pct: nnum.optional(),
+      ci: z.object({ low: num, high: num }).nullable().optional(),
+      n_effective: nnum.optional(),
+      p_value: nnum.optional(),
+      q_value: nnum.optional(),
+      holdout: z.object({ n: num, mean_edge_pct: nnum, ci_low: nnum, ci_high: nnum }).nullable().optional(),
+      excess_30d_pct: nnum.optional(),
+    })
+    .passthrough(),
   versions: z.array(MemoryItemSchema.extend({ change: z.object({ change: z.string(), at: ts }).nullable() })),
 });
 export const RulePageSchema = pageOf(RuleSchema);

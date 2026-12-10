@@ -185,9 +185,35 @@ describe("rules and memory graph", () => {
     expect(r.id).toBe("R-market_cap_usd-ge-3.17823e_06");
     expect(r.status).toBe("active");
     expect(r.firesTotal).toBe(rules[0]!.stats.fired);
-    expect(r.fires7d).toBeNull(); // gap: fires_7d series
-    expect(r.ci).toBeNull(); // gap: CI/FDR
+    expect(r.fires7d).toBeNull(); // this fixture predates the series
+    expect(r.ci).toBeNull();
     expect(r.versions[0]!.version).toBe(`v${Math.max(...rules[0]!.versions.map((v) => v.version))}`);
+  });
+
+  it("uses the gate measurement the API already sends instead of dropping it", () => {
+    const base = rules[0]!;
+    const r = mapRule({
+      ...base,
+      stats: {
+        ...base.stats,
+        fires_7d: [1, 0, 2, 1, 0, 3, 1],
+        q_value: 0.04,
+        ci: { low: 1.2, high: 3.4 },
+        holdout: { n: 120, mean_edge_pct: 2.5, ci_low: 0.4, ci_high: 4.6 },
+        excess_30d_pct: 1.8,
+      },
+    });
+    expect(r.fires7d).toEqual([1, 0, 2, 1, 0, 3, 1]);
+    expect(r.fdr).toBe(0.04);
+    expect(r.ci).toEqual([1.2, 3.4]);
+    expect(r.holdout).toEqual({ n: 120, excess: 2.5 });
+    expect(r.excess30d).toBe(1.8);
+  });
+
+  it("keeps a holdout with no reported edge honest instead of inventing zero", () => {
+    const base = rules[0]!;
+    const r = mapRule({ ...base, stats: { ...base.stats, holdout: { n: 40, mean_edge_pct: null, ci_low: null, ci_high: null } } });
+    expect(r.holdout).toEqual({ n: 40, excess: null });
   });
 
   it("indexes rule versions for recall lookups and draws a graph", () => {
