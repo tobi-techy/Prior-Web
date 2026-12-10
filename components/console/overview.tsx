@@ -54,7 +54,17 @@ function OverviewView({ o, range, setRange }: { o: OverviewData; range: Range; s
   const { openPanel, setAskOpen } = useConsole();
   const [approved, setApproved] = useState(false);
   const k = o.kpis;
-  const needs = o.needs.map((n) => (n.id === "r21" && approved ? { ...n, title: "R-21 approved", detail: "Now active: skip coins with fewer than 500 holders after 10 min", actions: [{ label: "Open in Memory", action: "rule:R-21" }], done: true } : { ...n, done: false }));
+  const needs = o.needs.map((n) =>
+    n.id === "r21" && approved
+      ? {
+          ...n,
+          title: "R-21 approved (sample)",
+          detail: "Now active: skip coins with fewer than 500 holders after 10 min. Sample mode does not write this to an API.",
+          actions: [{ label: "Open in Memory", action: "rule:R-21" }],
+          done: true,
+        }
+      : { ...n, done: false },
+  );
   const open = needs.filter((n) => !n.done).length;
   const run = (a?: { action?: string }) => {
     if (!a?.action) return;
@@ -164,7 +174,12 @@ function OverviewView({ o, range, setRange }: { o: OverviewData; range: Range; s
                           {a.label}
                         </Link>
                       ) : (
-                        <OvButton key={a.label} primary={"primary" in a ? a.primary : false} onClick={() => run(a)}>
+                        <OvButton
+                          key={a.label}
+                          primary={"primary" in a ? a.primary : false}
+                          title={a.action === "approve-r21" ? "Sample action: this console does not write to an API" : undefined}
+                          onClick={() => run(a)}
+                        >
                           {a.label}
                         </OvButton>
                       ),

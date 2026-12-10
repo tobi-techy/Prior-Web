@@ -118,7 +118,8 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
     evidence_ids: isR14 ? R14_EVIDENCE.support.map((c) => c.caseId) : [],
     record: isR14 ? { fired: 63, saved_usd: 412, dumps_avoided: 21, missed_usd: 35, runners_missed: 3, hit_rate: 0.87 } : { fired, saved_usd: rule.savedUsd, n: rule.n },
   };
-  const act = (msg: string) => setToast(msg);
+  /** Sample mode only: the toast says so rather than claiming a write that never happened. */
+  const act = (msg: string) => setToast(`Sample: ${msg}`);
   /** Live rule actions: POST /v1/rules/{id}/approve or /pause (admin scope), then refresh every rules list. */
   const run = async (verb: "approve" | "pause") => {
     setToast(verb === "approve" ? "Approving…" : "Pausing…");

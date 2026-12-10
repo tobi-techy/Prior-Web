@@ -6,7 +6,7 @@ import { nextCookies } from "better-auth/next-js";
 import { magicLink } from "better-auth/plugins";
 import { schema } from "@/db/schema";
 import { database, databaseUrl } from "@/db";
-import { requestScope } from "@/lib/api/server/runtime";
+import { authKv, requestScope } from "@/lib/api/server/runtime";
 import {
   COOKIE_PREFIX,
   MAGIC_LINKS_PER_IP_PER_HOUR,
@@ -103,7 +103,7 @@ export function createAuth(deps: AuthDeps) {
         rateLimit: { window: MAGIC_LINK_WINDOW_SECONDS, max: MAGIC_LINKS_PER_IP_PER_HOUR },
         sendMagicLink: async ({ email: address, url }, ctx) => {
           const request = ctx?.request;
-          const verdict = quota.consume(address, request ? clientIp(request) : null);
+          const verdict = await quota.consumeShared(address, request ? clientIp(request) : null, authKv());
           if (!verdict.allowed) {
             const perHour = verdict.scope === "email" ? 5 : MAGIC_LINKS_PER_IP_PER_HOUR;
             throw new APIError(

@@ -41,8 +41,18 @@
   //   BETTER_AUTH_SECRET   signs sessions, 32+ bytes (`openssl rand -base64 32`)
   //   RESEND_API_KEY       sends magic-link mail
   //   DATABASE_URL         only if Hyperdrive is not bound yet; Hyperdrive is preferred
+  //   LLM_API_KEY          Ask Prior's OpenAI-compatible gateway key (llmapi.ai by default)
+  //   SHARE_SECRET         optional; signs expiring read-only case links (falls back to BETTER_AUTH_SECRET)
+  //
+  // Optional: one KV namespace makes the magic-link quotas shared by every isolate instead of per
+  // process. Create it once, then uncomment and use the id it prints:
+  //   pnpm exec wrangler kv namespace create AUTH_KV
+  // "kv_namespaces": [{ "binding": "AUTH_KV", "id": "<id printed by the command above>" }],
   // BETTER_AUTH_URL must be this Worker's own origin (https://prior-console.<account>.workers.dev).
   "vars": {
-    "PRIOR_API_URL": "https://prior-api.fly.dev"
+    "PRIOR_API_URL": "https://prior-api.fly.dev",
+    // Read when the console is built (robots.txt, sitemap.xml and JSON-LD are generated then), not per
+    // request. Prefer setting it in the deploy environment; change it when a custom domain is added.
+    "NEXT_PUBLIC_SITE_URL": "https://prior.dev"
   }
 }

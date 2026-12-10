@@ -1,9 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { ConsoleProvider, useConsole } from "@/lib/state/console-context";
 import { GuestProvider, useGuest } from "@/lib/state/guest-context";
 import { ViewModeProvider } from "@/lib/view-mode";
+import { GO_PREFIX, GO_PREFIX_MS, goTarget, isEditableTarget } from "@/lib/shortcuts";
 import { ApiDrawer } from "./api-drawer";
 import { AskPrior } from "./ask-prior";
 import { CommandPalette } from "./command-palette";
@@ -19,14 +21,65 @@ interface ShellProps {
   guestWarming: boolean;
 }
 
+/**
+ * `g` then a screen key, matching the hints the sidebar prints. One listener for the whole console,
+ * ignored while a field has focus so typing a plan name never navigates away.
+ */
+function useGoShortcuts() {
+  const router = useRouter();
+  useEffect(() => {
+    let prefixAt = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (isEditableTarget(e.target as HTMLElement | null)) return;
+      // A slide-over or the command palette owns the keyboard while it is open.
+      if (document.querySelector('[role="dialog"][aria-modal="true"]:not([aria-hidden="true"])')) return;
+      const key = e.key.toLowerCase();
+      const now = Date.now();
+      if (prefixAt && now - prefixAt < GO_PREFIX_MS && key !== GO_PREFIX) {
+        const href = goTarget(key);
+        prefixAt = 0;
+        if (href) {
+          e.preventDefault();
+          router.push(href);
+        }
+        return;
+      }
+      if (key === GO_PREFIX) prefixAt = now;
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [router]);
+}
+
 function Frame({ children, user, agents, activeAgentId, guestWarming }: { children: ReactNode } & ShellProps) {
-  const { askOpen, apiOpen } = useConsole();
+  const { askOpen, apiOpen, navOpen, closeNav } = useConsole();
   const guest = useGuest();
+  useGoShortcuts();
+
+  // The drawer is a phone affordance only; Escape closes it like any other overlay.
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeNav();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navOpen, closeNav]);
+
   return (
     <div
-      className={`fixed inset-0 grid h-screen overflow-hidden bg-bg text-tx max-[640px]:grid-cols-[200px_minmax(0,1fr)] ${askOpen ? "grid-cols-[220px_minmax(0,1fr)_400px] max-[900px]:grid-cols-[220px_minmax(0,1fr)]" : "grid-cols-[220px_minmax(0,1fr)]"}`}
+      className={`fixed inset-0 grid h-screen overflow-hidden bg-bg text-tx max-[640px]:grid-cols-1 ${askOpen ? "grid-cols-[220px_minmax(0,1fr)_400px] max-[900px]:grid-cols-[220px_minmax(0,1fr)]" : "grid-cols-[220px_minmax(0,1fr)]"}`}
     >
       <Sidebar user={user} agents={agents} activeAgentId={activeAgentId} />
+      {navOpen ? (
+        <button
+          type="button"
+          aria-label="Close navigation"
+          className="fixed inset-0 z-30 bg-[var(--dim)] min-[641px]:hidden"
+          onClick={closeNav}
+        />
+      ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-col">
         {guest ? <GuestBar warming={guestWarming} /> : null}
         <TopBar />

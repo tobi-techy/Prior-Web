@@ -57,7 +57,15 @@ function LivePlayground() {
     <Page>
       <PageHeader title="Playground" sub="Send the snapshot your agent would send and see what Prior recalls. This calls POST /v1/recall on your Prior API." />
       <div className="grid grid-cols-2 items-start gap-6 max-[1100px]:grid-cols-1">
-        <section className="card">
+        <section
+          className="card"
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              if (state.kind !== "run") void run();
+            }
+          }}
+        >
           <div className="card-hd">
             <span className="card-t">Request · POST /v1/recall</span>
             <span className="ml-auto text-xs text-sub">key stays on the console server</span>
@@ -94,8 +102,8 @@ function LivePlayground() {
               <pre className="m-0 max-h-[260px] overflow-auto bg-raise px-3.5 py-3 font-mono text-xs leading-[18px] text-ink">{curl}</pre>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn btn-ink h-9 px-3.5" onClick={() => void run()} disabled={state.kind === "run"}>
-                Run recall
+              <button type="button" className="btn btn-ink h-9 gap-1.5 px-3.5" onClick={() => void run()} disabled={state.kind === "run"}>
+                Run recall <span className="font-mono text-xs opacity-70">⌘↵</span>
               </button>
               <button type="button" className="btn h-9 px-3.5" onClick={() => setState({ kind: "idle" })}>
                 Reset
@@ -178,7 +186,15 @@ function SamplePlayground() {
         <Tabs variant="sans" label="Protocol" value={mode} onChange={setMode} items={[{ id: "rest", label: "REST" }, { id: "mcp", label: "MCP" }]} />
       </PageHeader>
       <div className="grid grid-cols-2 items-start gap-6 max-[1100px]:grid-cols-1">
-        <section className="card">
+        <section
+          className="card"
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+              e.preventDefault();
+              run();
+            }
+          }}
+        >
           <div className="card-hd">
             <span className="card-t">Request</span>
             <span className="ml-auto inline-flex h-8 items-center gap-2 rounded-md border border-ln px-2.5 font-mono text-xs text-ink">

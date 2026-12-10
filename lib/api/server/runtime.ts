@@ -16,6 +16,12 @@ interface Hyperdrive {
   connectionString: string;
 }
 
+/** The subset of a Workers KV namespace the magic-link quota uses. */
+export interface KvBinding {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+}
+
 /** OpenNext keeps the current request's Cloudflare context on this global symbol. */
 const CONTEXT = Symbol.for("__cloudflare-context__");
 
@@ -33,6 +39,15 @@ const cloudflareContext = () => (globalThis as Record<symbol, CloudflareContext 
  */
 export function requestScope(): object | undefined {
   return cloudflareContext();
+}
+
+/**
+ * The KV namespace used for shared magic-link counters, when the deployment binds one. Absent on Node
+ * and in a Worker without the binding, where the quota falls back to per-process memory.
+ */
+export function authKv(): KvBinding | undefined {
+  const binding = cloudflareContext()?.env?.AUTH_KV as KvBinding | undefined;
+  return binding && typeof binding.get === "function" && typeof binding.put === "function" ? binding : undefined;
 }
 
 /** The Hyperdrive connection string for this request, or undefined on Node and before the binding exists. */

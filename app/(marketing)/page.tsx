@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Adapters } from "@/components/marketing/adapters";
 import { Builders } from "@/components/marketing/builders";
 import { CtaBand } from "@/components/marketing/cta-band";
@@ -12,7 +14,36 @@ import { Principles } from "@/components/marketing/principles";
 import { Problem } from "@/components/marketing/problem";
 import { Reveal } from "@/components/marketing/reveal";
 
-export default function LandingPage() {
+/** The one public page, so it is the only one that claims a canonical URL. */
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
+
+const SITE = (process.env.NEXT_PUBLIC_SITE_URL || "https://prior.dev").replace(/\/$/, "");
+const DESCRIPTION =
+  "Prior gives your agent memory and a trace of every decision. Each trade becomes a Case, wins become Playbooks, losses become Rules.";
+
+/** SoftwareApplication, not Organization: what the page actually sells, with no price claim beyond free to start. */
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Prior",
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "Any",
+  url: SITE,
+  description: DESCRIPTION,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+  featureList: [
+    "Case-by-case decision traces",
+    "Rules learned from settled losses",
+    "Playbooks learned from wins",
+    "Time-honest replay with a lookahead audit",
+  ],
+};
+
+export default async function LandingPage() {
+  // The CSP allows scripts only with this request's nonce, JSON-LD included.
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <div className="mk-root" id="top">
       <LogoSprite />
@@ -30,6 +61,11 @@ export default function LandingPage() {
       </main>
       <Footer />
       <Reveal />
+      <script
+        type="application/ld+json"
+        nonce={nonce}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA).replace(/</g, "\\u003c") }}
+      />
     </div>
   );
 }
