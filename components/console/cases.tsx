@@ -252,8 +252,11 @@ function CasesView({
           {list.length} of {total ?? list.length} cases
         </span>{" "}
         ·
-        <span className={`m ${net < 0 ? "text-loss" : "text-win"}`} title={allLoaded ? "Realised only; counterfactuals excluded" : "Realised on the rows loaded so far; the totals row is not loaded yet"}>
-          {usd(net, { sign: true })} net realised{allLoaded ? "" : " (loaded)"}
+        <span
+          className={`m ${net < 0 ? "text-loss" : "text-win"}`}
+          title={`Realised only; counterfactuals excluded; execution fees are shown per case, not netted here. ${allLoaded ? "All rows loaded." : "Rows loaded so far; the totals row is not loaded yet."}`}
+        >
+          {usd(net, { sign: true })} net realised, before fees{allLoaded ? "" : " (loaded)"}
         </span>{" "}
         ·
         <span className="m text-review" title={allLoaded ? undefined : "On the rows loaded so far"}>

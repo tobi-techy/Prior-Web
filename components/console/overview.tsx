@@ -9,7 +9,9 @@ import { Icon } from "@/components/ui/icon";
 import { Tabs } from "@/components/ui/tabs";
 import { Gate } from "@/components/data/screen-state";
 import { isLive } from "@/lib/api/config";
-import { useOverview } from "@/lib/hooks/data";
+import { signedPct } from "@/lib/api/map/common";
+import { useEvalReport, useOverview } from "@/lib/hooks/data";
+import { evidenceSentence, summariseEvidence } from "@/lib/overview-evidence";
 import type { OverviewData } from "@/lib/types";
 import { useConsole } from "@/lib/state/console-context";
 
@@ -66,6 +68,8 @@ function OverviewView({ o, range, setRange }: { o: OverviewData; range: Range; s
       : { ...n, done: false },
   );
   const open = needs.filter((n) => !n.done).length;
+  const evalReport = useEvalReport();
+  const evidence = summariseEvidence(evalReport.data ?? null);
   const run = (a?: { action?: string }) => {
     if (!a?.action) return;
     if (a.action === "approve-r21") return setApproved(true);
@@ -153,6 +157,22 @@ function OverviewView({ o, range, setRange }: { o: OverviewData; range: Range; s
                 </div>
               ))}
             </dl>
+            <div className="mt-4 border-t border-dashed border-ln pt-4">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                <p className="lab">Evidence from Evals</p>
+                <Link href="/console/evals" className="text-xs font-medium text-ink hover:underline hover:underline-offset-[3px]">
+                  See the eval →
+                </Link>
+              </div>
+              <p className="mt-1.5 text-ink">{evidenceSentence(evidence)}</p>
+              {evidence.priorMean != null ? (
+                <p className="mt-1 font-mono text-xs text-sub">
+                  {evidence.scope === "holdout" ? "held out" : "all arms"} · Prior {signedPct(evidence.priorMean, 2)}
+                  {evidence.baselineLabel && evidence.baselineMean != null ? ` vs ${evidence.baselineLabel} ${signedPct(evidence.baselineMean, 2)}` : ""}
+                  {evidence.cases != null ? ` · n ${evidence.cases.toLocaleString("en-US")}` : ""}
+                </p>
+              ) : null}
+            </div>
           </OvCard>
         </div>
 

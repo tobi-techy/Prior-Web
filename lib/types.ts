@@ -69,6 +69,10 @@ export interface TraceStep {
 export interface CaseDetail {
   id: string;
   title: string;
+  /** Realised P&L from the API, and the same figure net of execution fees when the API sends them. */
+  pnlUsd?: number | null;
+  feesUsd?: number | null;
+  netPnlUsd?: number | null;
   /** Plain-language reason at the top of the panel. */
   why: { headline: string; detail: string };
   inputs: DecisionInput[];

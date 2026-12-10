@@ -99,7 +99,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
     { l: rule.status === "proposed" ? "Seen in shadow" : "Fired", v: String(isR14 ? 63 : rule.status === "proposed" ? fired : rule.firesTotal), c: isLive ? "on recorded cases" : rule.status === "proposed" ? "would have fired, this week" : "this week" },
     { l: "Saved", v: armed && rule.savedUsd ? usd(rule.savedUsd, false) : "—", c: armed ? (rule.dumpsAvoided ? `${rule.dumpsAvoided} dumps avoided` : rule.kind === "playbook" ? "ahead of SOL" : "settled fires") : "not armed yet", tone: armed && rule.savedUsd ? ("win" as const) : undefined },
     { l: "Missed", v: armed ? usd(rule.missedUsd, false) : "—", c: armed ? `${rule.runnersMissed} runner${rule.runnersMissed === 1 ? "" : "s"} missed` : "not armed yet" },
-    { l: "Net effect", v: armed ? usd(net) : "—", c: armed ? `hit rate ${isLive ? Math.round(rule.hitRate * 100) : rule.hitRate}%` : "arms on approval", tone: armed && net > 0 ? ("win" as const) : undefined },
+    { l: "Net effect", v: armed ? usd(net) : "—", c: armed ? `before fees · hit rate ${isLive ? Math.round(rule.hitRate * 100) : rule.hitRate}%` : "arms on approval", tone: armed && net > 0 ? ("win" as const) : undefined },
   ];
   const approveId = rule.status === "proposed" || isLive ? rule.id : "R-21";
   const apiCode = [

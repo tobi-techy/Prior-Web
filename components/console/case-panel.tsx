@@ -8,6 +8,7 @@ import { isLive } from "@/lib/api/config";
 import { key as resourceKey } from "@/lib/api/resources";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { CodeBlock } from "@/components/ui/code-block";
+import { usd } from "@/lib/format";
 import { copyText } from "@/components/ui/copy";
 import { CopyButton, CopyId } from "@/components/ui/copy-id";
 import { Icon } from "@/components/ui/icon";
@@ -235,6 +236,16 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   <span className={`font-mono text-xs ${o.tone === "down" ? "text-loss" : o.tone === "up" ? "text-win" : ""}`}>{o.value}</span>
                 </Kv>
               ))}
+              {detail.netPnlUsd != null ? (
+                <Kv label={<span className="text-sub">P&amp;L after fees</span>}>
+                  <span
+                    className={`font-mono text-xs ${detail.netPnlUsd >= 0 ? "text-win" : "text-loss"}`}
+                    title={`${usd(detail.pnlUsd ?? 0, { sign: true })} realised minus ${usd(detail.feesUsd ?? 0)} in execution fees`}
+                  >
+                    {usd(detail.netPnlUsd, { sign: true })}
+                  </span>
+                </Kv>
+              ) : null}
               <div className="mt-3">
                 <p className="lab mb-1.5">Snapshot</p>
                 {detail.snapshot.map((s) => (
