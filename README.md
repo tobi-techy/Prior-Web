@@ -232,3 +232,23 @@ styles/
 ```
 
 Design rules live in [DESIGN.md](./DESIGN.md).
+
+## Recall in a trading loop
+
+`POST /api/recall` is a deadline-guarded view of the Prior API's `POST /v1/recall`, for callers that
+would rather hold memory to a wall-clock budget than write timeout handling around a client.
+
+```bash
+curl -s -X POST "$CONSOLE/api/recall" \
+  -H "content-type: application/json" \
+  -d '{"deadline_ms":150,"decision_hint":"buy","facts":{"top10_share":41}}'
+```
+
+`deadline_ms` defaults to 150 and is clamped to 25-1000. If memory does not answer in time the
+response is still 200 with `degraded: true`, empty `rules` and `similar`, and a `reason` - proceed on
+the agent's own reasoning instead of blocking. Nothing is cached; recall is only valid as of now.
+A direct call to `POST /v1/recall` saves one network hop if the caller already holds a Prior key.
+
+`GET /api/rules/net` aggregates settled cases per rule and subtracts the execution fees the API
+reports, so a rule's net figure is money rather than a counterfactual. It is bounded (200 check-backs,
+60 case reads) and cached for 90 seconds; rows without a fee record are counted separately.

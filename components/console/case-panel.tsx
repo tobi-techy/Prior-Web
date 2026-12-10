@@ -266,7 +266,11 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
             </div>
             <div>
               <p className="lab mb-1.5">Similar past cases</p>
-              {!detail.nearest.length ? <p className="text-sub">The API returned no settled neighbour for this case.</p> : null}
+              {!detail.nearest.length ? (
+                <p className="text-sub">
+                  No case in memory looks like this. That is a coverage gap: there is no settled precedent to check this decision against, so the agent reasoned from rules alone.
+                </p>
+              ) : null}
               {detail.nearest.map((n) => (
                 <button
                   key={n.caseId}

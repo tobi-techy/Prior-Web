@@ -16,6 +16,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Term } from "@/components/ui/term";
 import { R14_EVIDENCE } from "@/lib/data/rules";
 import { evidenceWords, usd } from "@/lib/evidence";
+import { useRuleNet } from "@/lib/hooks/rule-net";
 import type { Rule, RuleVersion } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
 import { ViewModeToggle } from "./view-mode-toggle";
@@ -85,6 +86,8 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
   const [api, setApi] = useState<"0" | "1" | "2">("0");
   const [toast, setToast] = useState("");
   const { mutate } = useSWRConfig();
+  // Before the early return: a hook may not be skipped when the panel is closed.
+  const netAfter = useRuleNet(isLive && rule ? rule.id : null);
   if (!rule) return <SlideOver open={false} onClose={onClose} title="">{null}</SlideOver>;
   const [stLabel, stTone] = STATUS[rule.status];
   const t: Tab = !dev && (tab === "json" || tab === "api") ? "overview" : tab;
@@ -227,6 +230,15 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
               <Stat key={r.l} label={r.l} value={r.v} context={r.c} tone={r.tone} />
             ))}
           </div>
+          {netAfter ? (
+            <p className="mt-2 text-xs text-sub">
+              After fees:{" "}
+              <span className={`font-mono ${netAfter.netUsd >= 0 ? "text-win" : "text-loss"}`}>{usd(netAfter.netUsd)}</span> across {netAfter.cases} attributed case
+              {netAfter.cases === 1 ? "" : "s"}
+              {netAfter.feesUsd ? ` · ${usd(netAfter.feesUsd, false)} in execution fees` : ""}
+              {netAfter.missingFees ? ` · ${netAfter.missingFees} with no fee record, so this is a lower bound` : ""}
+            </p>
+          ) : null}
           <Section label="How sure Prior is">
             {ev && rule.fdr != null ? (
               <p className="text-ink">
