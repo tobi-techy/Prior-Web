@@ -1,11 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSWRConfig } from "swr";
+import { createCaseShareLink } from "@/app/actions/share";
+import { track } from "@/lib/telemetry";
 import { isLive } from "@/lib/api/config";
 import { key as resourceKey } from "@/lib/api/resources";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { CodeBlock } from "@/components/ui/code-block";
+import { usd } from "@/lib/format";
+import { copyText } from "@/components/ui/copy";
 import { CopyButton, CopyId } from "@/components/ui/copy-id";
 import { Icon } from "@/components/ui/icon";
 import { SlideOver } from "@/components/ui/slide-over";
@@ -22,6 +26,28 @@ import { TxProof } from "./tx-proof";
 import { ViewModeToggle } from "./view-mode-toggle";
 
 type Tab = "overview" | "json" | "api" | "trace";
+
+/**
+ * Review marks are kept in this browser. The Prior API has no review route, so pretending a mark was
+ * written to the server would be a lie the next reload exposes; localStorage is honest about its scope.
+ */
+const REVIEWS_KEY = "prior:reviewed-cases";
+function readReviews(): Record<string, boolean> {
+  try {
+    const raw = localStorage.getItem(REVIEWS_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+function writeReviews(next: Record<string, boolean>): void {
+  try {
+    localStorage.setItem(REVIEWS_KEY, JSON.stringify(next));
+  } catch {
+    /* a full or blocked store only loses this browser's marks */
+  }
+}
 
 const RESULT: Record<DecisionInput["result"], [string, BadgeTone]> = { tripped: ["Tripped", "loss"], passed: ["Passed", "neutral"], info: ["Read", "neutral"] };
 
@@ -43,8 +69,13 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
   const [override, setOverride] = useState<Record<string, "retire" | "keep">>({});
   const [rerun, setRerun] = useState(false);
+  const [share, setShare] = useState<{ busy?: boolean; url?: string; error?: string }>({});
   const [runId, setRunId] = useState(0);
   const { mutate } = useSWRConfig();
+  // Loaded after mount, never during render: the server has no localStorage and must not guess.
+  useEffect(() => {
+    setReviewed(readReviews());
+  }, []);
   if (!detail)
     return (
       <SlideOver open={open && !!loading} onClose={onClose} title="Case">
@@ -208,6 +239,16 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   <span className={`font-mono text-xs ${o.tone === "down" ? "text-loss" : o.tone === "up" ? "text-win" : ""}`}>{o.value}</span>
                 </Kv>
               ))}
+              {detail.netPnlUsd != null ? (
+                <Kv label={<span className="text-sub">P&amp;L after fees</span>}>
+                  <span
+                    className={`font-mono text-xs ${detail.netPnlUsd >= 0 ? "text-win" : "text-loss"}`}
+                    title={`${usd(detail.pnlUsd ?? 0, { sign: true })} realised minus ${usd(detail.feesUsd ?? 0)} in execution fees`}
+                  >
+                    {usd(detail.netPnlUsd, { sign: true })}
+                  </span>
+                </Kv>
+              ) : null}
               <div className="mt-3">
                 <p className="lab mb-1.5">Snapshot</p>
                 {detail.snapshot.map((s) => (
@@ -228,7 +269,11 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
             </div>
             <div>
               <p className="lab mb-1.5">Similar past cases</p>
-              {!detail.nearest.length ? <p className="text-sub">The API returned no settled neighbour for this case.</p> : null}
+              {!detail.nearest.length ? (
+                <p className="text-sub">
+                  No case in memory looks like this. That is a coverage gap: there is no settled precedent to check this decision against, so the agent reasoned from rules alone.
+                </p>
+              ) : null}
               {detail.nearest.map((n) => (
                 <button
                   key={n.caseId}
@@ -317,11 +362,6 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                   >
                     Run replay again
                   </button>
-                  {isLive || !writes ? null : (
-                    <button type="button" className="btn">
-                      Dispute
-                    </button>
-                  )}
                 </div>
                 {dev ? (
                   <div className="cli">
@@ -332,18 +372,53 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
               </>
             )}
           </div>
-          <div className="mt-4 flex justify-end gap-2 border-t border-ln pt-3.5">
-            {isLive ? null : (
-              <button type="button" className="btn">
-                Promote to rule
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-ln pt-3.5">
+            {share.error ? (
+              <p role="alert" className="mr-auto max-w-[46ch] text-xs text-loss">
+                {share.error}
+              </p>
+            ) : share.url ? (
+              <p role="status" className="mr-auto max-w-[46ch] truncate font-mono text-xs text-sub" title={share.url}>
+                Read-only link copied
+              </p>
+            ) : null}
+            {isLive ? (
+              <button
+                type="button"
+                className="btn"
+                disabled={share.busy}
+                title="A signed, 7-day link anyone can open. Only the case you choose is shared."
+                onClick={async () => {
+                  setShare({ busy: true });
+                  const res = await createCaseShareLink(detail.id);
+                  if (!res.ok) return setShare({ error: res.error });
+                  await copyText(res.url);
+                  setShare({ url: res.url });
+                  track("case_shared", { case_id: detail.id, mode: "live" });
+                }}
+              >
+                <Icon name="export" size={14} />
+                {share.busy ? "Making link…" : "Share read-only"}
               </button>
-            )}
+            ) : null}
             {detail.review ? (
-              <button type="button" className="btn btn-ink" onClick={() => setReviewed((r) => ({ ...r, [detail.id]: true }))}>
+              <button
+                type="button"
+                className="btn btn-ink"
+                title={isReviewed ? "Saved in this browser" : "Saved in this browser; the API has no review route yet"}
+                onClick={() => {
+                  setReviewed((r) => {
+                    const next = { ...r, [detail.id]: true };
+                    writeReviews(next);
+                    return next;
+                  });
+                  track("review_marked", { case_id: detail.id, mode: isLive ? "live" : "sample" });
+                }}
+              >
                 {isReviewed ? (
                   <>
                     <Icon name="check" size={14} />
-                    Reviewed
+                    Reviewed here
                   </>
                 ) : (
                   "Mark reviewed"

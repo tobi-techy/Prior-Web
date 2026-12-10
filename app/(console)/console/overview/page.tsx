@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Overview" };
 
 export default function OverviewPage() {
   return (
-    <ServerScreen keys={[key.overview("7d", "")]}>
+    <ServerScreen keys={[key.overview("7d", ""), key.evalLatest("")]}>
       <Overview />
     </ServerScreen>
   );

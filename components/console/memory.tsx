@@ -14,6 +14,8 @@ import { useMemoryGraph, useRules } from "@/lib/hooks/data";
 import { useConsole } from "@/lib/state/console-context";
 import type { Rule } from "@/lib/types";
 import { evidenceWords } from "@/lib/evidence";
+import { memoryHygiene } from "@/lib/memory-hygiene";
+import { HygieneNotice } from "./hygiene-notice";
 import { useViewMode } from "@/lib/view-mode";
 
 /** The graph is the heaviest client module on this screen; it loads only when the Graph view opens. */
@@ -121,6 +123,7 @@ function MemoryView({ rules }: { rules: Rule[] }) {
   const savedAll = Math.round(rules.reduce((a, r) => a + (r.savedUsd ?? 0), 0));
   const firesAll = rules.reduce((a, r) => a + r.firesTotal, 0);
   const scopes: Scope[] = ["all", ...([...new Set(rules.map((r) => r.scope))] as Scope[])];
+  const hygiene = memoryHygiene(rules);
 
   return (
     <div className="mx-auto w-full max-w-[1200px] pt-3">
@@ -140,6 +143,7 @@ function MemoryView({ rules }: { rules: Rule[] }) {
           )}
         </span>
       </p>
+      <HygieneNotice hygiene={hygiene} onOpen={(id) => openPanel("rule", id)} />
       <section aria-label="Memory at a glance" className="stats mt-4 mb-5 bg-transparent">
         <Stat label="Active" value={String(active.length)} context={`of ${rules.length}`} />
         <Stat label="Proposed" tag={proposed.length ? <span className="inline-flex h-[18px] items-center rounded-full bg-review-bg px-1.5 font-mono text-xs text-review">needs review</span> : undefined} value={String(proposed.length)} tone={proposed.length ? "review" : undefined} context={proposed.length ? "approve or leave off" : "nothing waiting"} />

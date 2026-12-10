@@ -17,12 +17,12 @@ export const NAV: NavItem[] = [
 ];
 
 export const DEV_NAV: NavItem[] = [
-  { key: "keys", href: "/console/keys", label: "API keys", icon: "key" },
-  { key: "playground", href: "/console/playground", label: "Playground", icon: "playground" },
-  { key: "subjects", href: "/console/subjects", label: "Subjects", icon: "subjects" },
-  { key: "check-backs", href: "/console/check-backs", label: "Check-backs", icon: "clock" },
-  { key: "evals", href: "/console/evals", label: "Evals", icon: "evals" },
-  { key: "adapters", href: "/console/adapters", label: "Adapters", icon: "adapters" },
+  { key: "keys", href: "/console/keys", label: "API keys", icon: "key", hint: "g k" },
+  { key: "playground", href: "/console/playground", label: "Playground", icon: "playground", hint: "g p" },
+  { key: "subjects", href: "/console/subjects", label: "Subjects", icon: "subjects", hint: "g s" },
+  { key: "check-backs", href: "/console/check-backs", label: "Check-backs", icon: "clock", hint: "g b" },
+  { key: "evals", href: "/console/evals", label: "Evals", icon: "evals", hint: "g e" },
+  { key: "adapters", href: "/console/adapters", label: "Adapters", icon: "adapters", hint: "g a" },
 ];
 
 export const TITLES: Record<string, string> = {

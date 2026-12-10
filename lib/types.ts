@@ -69,6 +69,10 @@ export interface TraceStep {
 export interface CaseDetail {
   id: string;
   title: string;
+  /** Realised P&L from the API, and the same figure net of execution fees when the API sends them. */
+  pnlUsd?: number | null;
+  feesUsd?: number | null;
+  netPnlUsd?: number | null;
   /** Plain-language reason at the top of the panel. */
   why: { headline: string; detail: string };
   inputs: DecisionInput[];
@@ -153,7 +157,7 @@ export interface Rule {
   /** False discovery rate for the rule's effect, 0 to 1. */
   fdr: number | null;
   /** Result on held-out cases the rule never learned from. */
-  holdout: { n: number; excess: number } | null;
+  holdout: { n: number; excess: number | null } | null;
   /** Signal hub the rule reads in the memory graph. */
   hub: SignalHub | string;
   /** Days since 21 Nov when the first version was known, for the as-of scrubber. */

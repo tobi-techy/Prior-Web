@@ -10,8 +10,10 @@ import { Gate } from "@/components/data/screen-state";
 import { priorClient } from "@/lib/api/client";
 import { isLive, PAGE_LIMIT } from "@/lib/api/config";
 import { PriorApiError } from "@/lib/api/errors";
+import { signedPct } from "@/lib/api/map/common";
 import { OVERVIEW_SAMPLE_CASES, SAMPLE_NOW, sampleChecks } from "@/lib/data/overview-sample";
-import { useAgentName, useCases, useCheckBacks, useHealth, useOverview, useRules } from "@/lib/hooks/data";
+import { useAgentName, useCases, useCheckBacks, useEvalReport, useHealth, useOverview, useRules } from "@/lib/hooks/data";
+import { evidenceSentence, summariseEvidence, type EvidenceSummary } from "@/lib/overview-evidence";
 import { RANGE_MS, RANGE_WORDS, buildModel, checkIndex, toTimelineCase, watDm, watHm, type Bucket, type OverviewModel, type TimelineCase } from "@/lib/overview/derive";
 import { useConsole } from "@/lib/state/console-context";
 import { asOfToIso, relative } from "@/lib/time";
@@ -470,7 +472,7 @@ function OutcomesCard({ b, m }: { b: Bundle; m: OverviewModel }) {
 
 const WAFFLE_MAX = 300;
 
-function MemoryCard({ b, m }: { b: Bundle; m: OverviewModel }) {
+function MemoryCard({ b, m, evidence }: { b: Bundle; m: OverviewModel; evidence: EvidenceSummary }) {
   const { openPanel } = useConsole();
   const order: Bucket[] = ["win", "loss", "skip", "pending"];
   const cells = order.flatMap((k) => m.cases.filter((c) => c.bucket === k)).slice(0, WAFFLE_MAX);
@@ -527,6 +529,22 @@ function MemoryCard({ b, m }: { b: Bundle; m: OverviewModel }) {
           <Icon name="clock" className="text-sub" /> Open check-backs
         </Link>
       </div>
+      <div className="mt-5 border-t border-dashed border-ln pt-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <p className="lab">Evidence from Evals</p>
+          <Link href="/console/evals" className="text-xs font-medium text-ink hover:underline hover:underline-offset-[3px]">
+            See the eval →
+          </Link>
+        </div>
+        <p className="mt-1.5 text-ink">{evidenceSentence(evidence)}</p>
+        {evidence.priorMean != null ? (
+          <p className="mt-1 font-mono text-xs text-sub">
+            {evidence.scope === "holdout" ? "held out" : "all arms"} · Prior {signedPct(evidence.priorMean, 2)}
+            {evidence.baselineLabel && evidence.baselineMean != null ? ` vs ${evidence.baselineLabel} ${signedPct(evidence.baselineMean, 2)}` : ""}
+            {evidence.cases != null ? ` · n ${evidence.cases.toLocaleString("en-US")}` : ""}
+          </p>
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -539,6 +557,9 @@ function OverviewView({ b, range, setRange }: { b: Bundle; range: OverviewRange;
   const health = useHealth();
   const rules = useRules();
   const cbs = useCheckBacks(isLive);
+  // The latest eval's holdout verdict, so Overview answers "does Prior help?" in place;
+  // the Memory waffle now carries the health line, so there is no second health card to hold it.
+  const evidence = summariseEvidence(useEvalReport().data ?? null);
   const m = useMemo(() => buildModel(b.all, range, b.now, b.pageFull), [b.all, range, b.now, b.pageFull]);
   const skippedApi = isLive ? num(b.o.kpis.values[1]) : null;
   const last = m.lastDecisionMs;
@@ -599,7 +620,7 @@ function OverviewView({ b, range, setRange }: { b: Bundle; range: OverviewRange;
         <ActivityCard b={b} m={m} rules={rules.data ?? []} checkbacks={cbs.data?.all ?? []} />
         <div className="flex min-w-0 flex-col gap-6">
           <OutcomesCard b={b} m={m} />
-          <MemoryCard b={b} m={m} />
+          <MemoryCard b={b} m={m} evidence={evidence} />
         </div>
       </div>
     </div>

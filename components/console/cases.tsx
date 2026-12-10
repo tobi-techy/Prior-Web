@@ -1,9 +1,13 @@
 "use client";
 
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Gate } from "@/components/data/screen-state";
 import { VIRTUALIZE_OVER, VirtualRows } from "@/components/data/virtual-rows";
+import { priorClient } from "@/lib/api/client";
 import { isLive } from "@/lib/api/config";
+import { casesCsv, csvFilename } from "@/lib/csv";
+import { track } from "@/lib/telemetry";
+import { copyText } from "@/components/ui/copy";
 import { TxCell } from "./tx-proof";
 import { CASE_SORTS, DEFAULT_CASE_SORT, type CaseSort } from "@/lib/api/resources";
 import { watLong } from "@/lib/time";
@@ -24,29 +28,51 @@ import { useDismiss } from "./use-dismiss";
 function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
   const { writes } = useConsole();
   const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), []);
   useDismiss(ref, open, close);
+
+  /** Replays the case on the API, then opens the panel where the audit can be read in full. */
+  const replay = async () => {
+    if (!isLive) return (close(), onOpen());
+    setBusy(true);
+    try {
+      await priorClient(`/v1/cases/${encodeURIComponent(c.id)}/replay`, { method: "POST", body: {} });
+      track("replay_run", { case_id: c.id, mode: "live" });
+    } catch {
+      // The panel still opens and shows the replay it could read; nothing is claimed here.
+    }
+    setBusy(false);
+    close();
+    onOpen();
+  };
+
+  const copyLink = async () => {
+    await copyText(`${window.location.origin}/console/cases?case=${encodeURIComponent(c.id)}`);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
+  };
+
   return (
     <div ref={ref} className="relative" onClick={(e) => e.stopPropagation()}>
       <button type="button" className="more" aria-label={`Actions for $${c.token}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
         <Icon name="dots" />
       </button>
       {open ? (
-        <div role="menu" className="pop top-full right-0 min-w-[150px]">
+        <div role="menu" className="pop top-full right-0 min-w-[170px]">
           <button type="button" role="menuitem" className="mi" onClick={() => (close(), onOpen())}>
-            Open
+            Open case
           </button>
           {writes ? (
-            <button type="button" role="menuitem" className="mi" onClick={() => (close(), onOpen())}>
-              Replay
-            </button>
+          <button type="button" role="menuitem" className="mi" onClick={() => void replay()} disabled={busy}>
+            {busy ? "Replaying…" : "Replay audit"}
+          </button>
           ) : null}
-          {writes ? (
-            <button type="button" role="menuitem" className="mi" onClick={close}>
-              Dispute
-            </button>
-          ) : null}
+          <button type="button" role="menuitem" className="mi" onClick={() => void copyLink()}>
+            {copied ? "Link copied" : "Copy case link"}
+          </button>
         </div>
       ) : null}
     </div>
@@ -67,8 +93,15 @@ const SORT_LABELS: Record<CaseSort, string> = {
 export function Cases() {
   const [sort, setSort] = useState<CaseSort>(DEFAULT_CASE_SORT);
   const [typed, setTyped] = useState("");
+  const { openPanel } = useConsole();
   const q = useDebounced(typed);
   const r = useCasesList(sort, q);
+  // A copied case link opens that case: `/console/cases?case=case_...`. Read from the URL rather than
+  // useSearchParams so the table stays a plain client component.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("case");
+    if (id) openPanel("case", id);
+  }, [openPanel]);
   return (
     <Gate r={r} title="Cases">
       {(page) => <CasesView page={page} sort={sort} onSort={setSort} q={typed} onQuery={setTyped} hasMore={r.hasMore} onLoadMore={r.loadMore} error={r.error} onRetry={r.retry} />}
@@ -101,6 +134,20 @@ function CasesView({
   const { openPanel, subject } = useConsole();
   const scroller = useRef<HTMLDivElement>(null);
 
+  /** The rows on screen, not an unloaded server page: the footer's count is what the file holds. */
+  const onExport = (rows: Case[]) => {
+    const blob = new Blob([casesCsv(rows)], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = csvFilename("prior-cases");
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    track("csv_exported", { rows: rows.length, mode: isLive ? "live" : "sample" });
+  };
+
   // The API owns the search and the order; this only narrows the loaded rows to the console's subject filter.
   const list = useMemo(() => (subject ? page.rows.filter((c) => c.subject === subject) : page.rows), [page.rows, subject]);
   const rev = list.filter((c) => c.needsReview).length;
@@ -119,7 +166,7 @@ function CasesView({
           <Icon name="search" size={14} />
           <input value={q} onChange={(e) => onQuery(e.target.value)} placeholder="Search id, token, subject…" aria-label="Search cases" />
         </label>
-        <button type="button" className="btn btn-ink">
+        <button type="button" className="btn btn-ink" title="Download the rows loaded so far as CSV" onClick={() => onExport(list)}>
           <Icon name="export" size={14} />
           Export
         </button>
@@ -208,8 +255,11 @@ function CasesView({
           {list.length} of {total ?? list.length} cases
         </span>{" "}
         ·
-        <span className={`m ${net < 0 ? "text-loss" : "text-win"}`} title={allLoaded ? "Realised only; counterfactuals excluded" : "Realised on the rows loaded so far; the totals row is not loaded yet"}>
-          {usd(net, { sign: true })} net realised{allLoaded ? "" : " (loaded)"}
+        <span
+          className={`m ${net < 0 ? "text-loss" : "text-win"}`}
+          title={`Realised only; counterfactuals excluded; execution fees are shown per case, not netted here. ${allLoaded ? "All rows loaded." : "Rows loaded so far; the totals row is not loaded yet."}`}
+        >
+          {usd(net, { sign: true })} net realised, before fees{allLoaded ? "" : " (loaded)"}
         </span>{" "}
         ·
         <span className="m text-review" title={allLoaded ? undefined : "On the rows loaded so far"}>

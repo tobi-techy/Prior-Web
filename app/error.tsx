@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import { StatusPage } from "@/components/status-page";
+import { track } from "@/lib/telemetry";
 
 /** Any page that throws while rendering. Shows the error reference, never the message or stack. */
 export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
   useEffect(() => {
     console.error("page error", error.digest ?? "");
+    track("page_error", { path: window.location.pathname, status: error.digest ?? "no_digest" });
   }, [error]);
   return (
     <StatusPage

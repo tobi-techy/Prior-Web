@@ -245,7 +245,7 @@ function AccountMenu({ user }: { user: SidebarUser | null }) {
 
 export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | null; agents: SidebarAgent[]; activeAgentId: string | null }) {
   const path = usePathname();
-  const { setPaletteOpen } = useConsole();
+  const { setPaletteOpen, navOpen, closeNav } = useConsole();
   const [appearOpen, setAppearOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setAppearOpen(false), []);
@@ -254,12 +254,18 @@ export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | n
   const setup = useSetupProgress();
 
   return (
-    <aside className="relative flex min-h-0 flex-col gap-0.5 border-r border-ln bg-[var(--side)] px-2.5 py-3" aria-label="Console">
+    <aside
+      className={`relative flex min-h-0 flex-col gap-0.5 border-r border-ln bg-[var(--side)] px-2.5 py-3 max-[640px]:fixed max-[640px]:inset-y-0 max-[640px]:left-0 max-[640px]:z-40 max-[640px]:w-[248px] max-[640px]:transition-[transform,visibility] max-[640px]:duration-200 ${navOpen ? "max-[640px]:visible max-[640px]:translate-x-0" : "max-[640px]:invisible max-[640px]:-translate-x-full"}`}
+      aria-label="Console"
+    >
       <AgentSwitcher agents={agents} activeAgentId={activeAgentId} signedIn={user !== null} />
 
       <button
         type="button"
-        onClick={() => setPaletteOpen(true)}
+        onClick={() => {
+          setPaletteOpen(true);
+          closeNav();
+        }}
         className="my-1.5 mb-2 flex h-[30px] items-center gap-2 rounded-md border border-ln bg-surface px-2 text-sub hover:border-strong"
         aria-label="Search (⌘K)"
       >
@@ -268,7 +274,7 @@ export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | n
         <Kbd className="ml-auto">⌘K</Kbd>
       </button>
 
-      <nav aria-label="Main" className="flex flex-col gap-0.5">
+      <nav aria-label="Main" className="flex flex-col gap-0.5" onClick={closeNav}>
         {NAV.map((n) => (
           <NavLink key={n.key} item={n} active={path.startsWith(n.href)} />
         ))}
@@ -279,7 +285,7 @@ export function Sidebar({ user, agents, activeAgentId }: { user: SidebarUser | n
       </nav>
 
       <div className="mt-auto flex flex-col gap-0.5">
-        <Link href="/console/setup" className="mb-1.5 flex h-8 w-full items-center gap-2 rounded-full border border-ln bg-surface px-2.5 font-medium text-ink" title="Getting started">
+        <Link href="/console/setup" onClick={closeNav} className="mb-1.5 flex h-8 w-full items-center gap-2 rounded-full border border-ln bg-surface px-2.5 font-medium text-ink" title="Getting started">
           <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-hidden="true">
             <circle cx="8" cy="8" r="6" fill="none" stroke="var(--ln)" strokeWidth="2" />
             <circle cx="8" cy="8" r="6" fill="none" stroke="var(--ink)" strokeWidth="2" strokeDasharray={`${(((setup.done ?? 0) / setup.total) * 37.7).toFixed(2)} 37.7`} />

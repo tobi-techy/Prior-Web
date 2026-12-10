@@ -44,6 +44,10 @@ pnpm dev                     # http://localhost:3000
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | empty | GitHub OAuth app. Without both, the GitHub button is hidden and magic link is the only way in. |
 | `RESEND_API_KEY` / `EMAIL_FROM` | empty / `Prior <sign-in@prior.dev>` | Magic-link mail through Resend. |
 | `EMAIL_TRANSPORT` / `EMAIL_FILE` | empty / `.emails.jsonl` | `EMAIL_TRANSPORT=file` writes each message to `EMAIL_FILE` for local dev and e2e. Never logs a link. |
+| `LLM_API_KEY` | empty | Server-only key for Ask Prior's OpenAI-compatible gateway. Without it, live Ask Prior reports itself unconfigured. |
+| `LLM_API_URL` / `LLM_MODEL` | `https://api.llmapi.ai/v1` / `gpt-4o` | Gateway base URL (without a trailing slash) and the chat model to call. |
+| `SHARE_SECRET` | empty | Signs expiring read-only case links. Falls back to `BETTER_AUTH_SECRET`. |
+| `NEXT_PUBLIC_SITE_URL` | empty | Absolute origin for `robots.txt`, `sitemap.xml` and JSON-LD. Falls back to `BETTER_AUTH_URL`, then `https://prior.dev`. |
 
 In sample mode screens show a dashed **Sample data** chip. In live mode there is no fallback to sample data: no answer means a loading, empty or error state. Screens the API does not serve yet (Adapters, Ask Prior, the Evals model runner, Setup, Settings, auth) carry a **Preview** chip.
 
@@ -172,6 +176,14 @@ BASE_URL=http://127.0.0.1:8787 E2E_API_URL=http://127.0.0.1:8765 PRIOR_SEED_KEY=
 - Security headers come from `middleware.ts` (nonce CSP with `strict-dynamic`, `connect-src 'self'`, `frame-ancestors 'none'`, HSTS on HTTPS, nosniff, `strict-origin-when-cross-origin`, Permissions-Policy). Build assets get `immutable` caching from `public/_headers`; proxy reads keep their own short `Cache-Control`.
 - The server read cache lives per Worker isolate (bounded to 500 entries / ~24 MB) and the first request to an isolate warms Overview, Cases and rules.
 
+## Ask Prior, public links and telemetry
+
+- **Ask Prior (⌘J)** answers from the caller's own memory: `POST /api/ask` resolves the session, guest sandbox or single-mode key, reads that agent's cases and rules through the usual upstream path, and only then calls an OpenAI-compatible model. The browser never sends a prompt and the model never sees another agent's data. Configure `LLM_API_KEY` plus, optionally, `LLM_API_URL` (default `https://api.llmapi.ai/v1`) and `LLM_MODEL` (default `gpt-4o`). Without a key the panel says it is not configured. Questions are capped at 12 per caller per minute and the answers are never cached.
+- **Read-only case links** are signed and expire after 7 days (`lib/share/link.ts`, `SHARE_SECRET` or `BETTER_AUTH_SECRET`). `Share read-only` in a case copies a `/share/case/<id>?t=…` URL; the page renders that one case for a visitor with no session. This is available in `AUTH_MODE=single`, where the console already holds one long-lived read key: multi mode only has short-lived per-agent keys, so the action explains that instead of minting a link that cannot open.
+- **Review marks** in the case panel are kept in this browser (`localStorage`): the API has no review route yet, so the button says where the mark lives instead of implying a server write.
+- **Telemetry** is same-origin and allowlisted (`lib/events.ts`, `POST /api/events`): the CSP keeps `connect-src` to 'self', so there is no third-party pixel. Each accepted event is one JSON log line next to the proxy lines, which `wrangler tail` shows. The landing page, console and shared cases are covered by `app/robots.ts` and `app/sitemap.ts`; the console and shared cases stay `noindex`.
+- **Magic-link quotas** are per process unless a Workers KV namespace is bound as `AUTH_KV` (`wrangler kv namespace create AUTH_KV`), in which case every isolate counts the same sends. KV is eventually consistent, so this raises the real ceiling rather than enforcing an exact number; a KV error fails open so sign-in is never blocked.
+
 ## Tests
 
 `pnpm test` runs without a server. `pnpm test:e2e` needs a checkout of [tobi-techy/PRIOR](https://github.com/tobi-techy/PRIOR) and a Python with it installed:
@@ -223,3 +235,23 @@ styles/
 ```
 
 Design rules live in [DESIGN.md](./DESIGN.md).
+
+## Recall in a trading loop
+
+`POST /api/recall` is a deadline-guarded view of the Prior API's `POST /v1/recall`, for callers that
+would rather hold memory to a wall-clock budget than write timeout handling around a client.
+
+```bash
+curl -s -X POST "$CONSOLE/api/recall" \
+  -H "content-type: application/json" \
+  -d '{"deadline_ms":150,"decision_hint":"buy","facts":{"top10_share":41}}'
+```
+
+`deadline_ms` defaults to 150 and is clamped to 25-1000. If memory does not answer in time the
+response is still 200 with `degraded: true`, empty `rules` and `similar`, and a `reason` - proceed on
+the agent's own reasoning instead of blocking. Nothing is cached; recall is only valid as of now.
+A direct call to `POST /v1/recall` saves one network hop if the caller already holds a Prior key.
+
+`GET /api/rules/net` aggregates settled cases per rule and subtracts the execution fees the API
+reports, so a rule's net figure is money rather than a counterfactual. It is bounded (200 check-backs,
+60 case reads) and cached for 90 seconds; rows without a fee record are counted separately.

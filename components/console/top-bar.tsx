@@ -20,7 +20,7 @@ import { ThemeToggle } from "./theme-toggle";
 export function TopBar() {
   const path = usePathname();
   const seg = path.split("/")[2] ?? "overview";
-  const { env, setEnv, asOf, setAsOf, subject, setSubject, askOpen, toggleAsk, apiOpen, setApiOpen } = useConsole();
+  const { env, setEnv, asOf, setAsOf, subject, setSubject, askOpen, toggleAsk, apiOpen, setApiOpen, navOpen, toggleNav } = useConsole();
   const [range, setRange] = useState<"24h" | "7d" | "30d">("7d");
   const presets = useAsOfPresets();
   const preset = presets.find((p) => p.id === asOf);
@@ -33,6 +33,15 @@ export function TopBar() {
   if (isLive)
     return (
       <header className="flex h-12 flex-none items-center gap-3 border-b border-ln px-5 max-[640px]:h-auto max-[640px]:min-h-14 max-[640px]:flex-wrap max-[640px]:px-3 max-[640px]:py-1.5">
+        <button
+          type="button"
+          className="more min-[641px]:hidden"
+          aria-label="Open navigation"
+          aria-expanded={navOpen}
+          onClick={toggleNav}
+        >
+          <Icon name="cases" size={16} />
+        </button>
         <span className="whitespace-nowrap text-sub max-[1100px]:hidden">
           {agent ? <span title={agentTitle}>{agent} / </span> : null}
           <b className="font-medium text-ink">{TITLES[seg] ?? "Console"}</b>
@@ -44,6 +53,11 @@ export function TopBar() {
         <span className="ml-auto flex items-center gap-3">
           <LiveStatus />
           <ThemeToggle />
+          <button type="button" className={`btn gap-1.5 ${askOpen ? "is-on" : ""}`} aria-pressed={askOpen} aria-controls="ask" title="Ask Prior · ⌘J" onClick={toggleAsk}>
+            <Icon name="sparkle" size={14} className="text-d1" />
+            <span className="max-[900px]:hidden">Ask Prior</span>
+            <Kbd className="max-[900px]:hidden">⌘J</Kbd>
+          </button>
           <button type="button" className={`btn ${apiOpen ? "is-on" : ""}`} aria-pressed={apiOpen} title="API for this screen · Esc closes" onClick={() => setApiOpen(!apiOpen)}>
             <span className="m">&lt;/&gt; API</span>
           </button>
@@ -53,6 +67,15 @@ export function TopBar() {
 
   return (
     <header className="flex h-12 flex-none items-center gap-3 border-b border-ln px-5 max-[640px]:h-auto max-[640px]:min-h-14 max-[640px]:flex-wrap max-[640px]:px-3 max-[640px]:py-1.5">
+      <button
+        type="button"
+        className="more min-[641px]:hidden"
+        aria-label="Open navigation"
+        aria-expanded={navOpen}
+        onClick={toggleNav}
+      >
+        <Icon name="cases" size={16} />
+      </button>
       <span className="flex items-center gap-2 whitespace-nowrap text-sub max-[1100px]:hidden">
         <span>
           Launch scout / <b className="font-medium text-ink">{TITLES[seg] ?? "Console"}</b>

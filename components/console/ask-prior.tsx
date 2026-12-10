@@ -6,6 +6,7 @@ import { isLive } from "@/lib/api/config";
 import { AS_OF_PRESETS } from "@/lib/data/agents";
 import { useAgentName } from "@/lib/hooks/data";
 import { useConsole } from "@/lib/state/console-context";
+import { track } from "@/lib/telemetry";
 import { Timeline } from "./timeline";
 
 const VENUES = [
@@ -103,23 +104,11 @@ function Row({ id, v, max }: { id: string; v: number; max: number }) {
 }
 
 /**
- * Ask Prior side chat (⌘J). Its answers are canned sample answers: no API route serves it yet, so it
- * only exists in sample mode. Live mode renders nothing and ⌘J does nothing.
+ * Ask Prior side chat (⌘J). Live mode asks `/api/ask`, which grounds the LLM in the cases and rules
+ * this caller's agent owns; sample mode keeps the canned answers that ship with the demo, and says so.
  */
 export function AskPrior() {
-  return isLive ? null : <SampleAskPrior />;
-}
-
-function SampleAskPrior() {
-  const agentName = useAgentName();
-  const { askOpen, setAskOpen, toggleAsk, asOf, openPanel } = useConsole();
-  const [thread, setThread] = useState<{ q: string; k?: QKey }[]>([]);
-  const [saved, setSaved] = useState(false);
-  const [input, setInput] = useState("");
-  const inRef = useRef<HTMLInputElement>(null);
-  const bodyRef = useRef<HTMLDivElement>(null);
-  const left = (Object.keys(QAS) as QKey[]).filter((k) => !thread.some((m) => m.k === k));
-  const asOfLabel = AS_OF_PRESETS.find((p) => p.id === asOf)?.short ?? "Now";
+  const { askOpen, toggleAsk } = useConsole();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -131,9 +120,204 @@ function SampleAskPrior() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [toggleAsk]);
+
+  if (!askOpen) return null;
+  return isLive ? <LiveAskPrior /> : <SampleAskPrior />;
+}
+
+/* ---------- live ---------- */
+
+interface LiveMsg {
+  q: string;
+  answer?: string;
+  sources?: string[];
+  model?: string;
+  ms?: number;
+  error?: string;
+  pending?: boolean;
+}
+
+const SUGGESTIONS = [
+  "Why did my agent skip its last trade?",
+  "Which rules fired most this week?",
+  "Which cases still need review?",
+];
+
+/** The real thing: one question, the caller's own memory on the server, one grounded answer. */
+function LiveAskPrior() {
+  const agentName = useAgentName();
+  const { setAskOpen, openPanel } = useConsole();
+  const [thread, setThread] = useState<LiveMsg[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const inRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
-    if (askOpen) setTimeout(() => inRef.current?.focus(), 30);
-  }, [askOpen]);
+    const t = setTimeout(() => inRef.current?.focus(), 30);
+    return () => clearTimeout(t);
+  }, []);
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight });
+  }, [thread]);
+
+  const patchLast = (patch: Partial<LiveMsg>) =>
+    setThread((t) => t.map((m, i) => (i === t.length - 1 ? { ...m, ...patch } : m)));
+
+  async function ask(question: string) {
+    const q = question.trim();
+    if (!q || busy) return;
+    setInput("");
+    setThread((t) => [...t, { q, pending: true }]);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/ask", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ question: q }),
+      });
+      const body = (await res.json().catch(() => null)) as
+        | { answer?: string; sources?: string[]; model?: string; ms?: number; error?: { type?: string; message?: string } }
+        | null;
+      if (!res.ok) {
+        patchLast({ pending: false, error: body?.error?.message ?? "Ask Prior could not answer that." });
+        track(body?.error?.type === "llm_not_configured" ? "ask_unconfigured" : "ask_failed", { status: res.status });
+      } else {
+        patchLast({ pending: false, answer: body?.answer ?? "", sources: body?.sources ?? [], model: body?.model, ms: body?.ms });
+        track("ask_asked", { model: body?.model ?? "unknown", status: res.status, reason: String(body?.sources?.length ?? 0) });
+      }
+    } catch {
+      patchLast({ pending: false, error: "The console could not reach its own answer service. Try again." });
+      track("ask_failed", { reason: "network" });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const asked = new Set(thread.map((m) => m.q));
+  const left = SUGGESTIONS.filter((s) => !asked.has(s));
+
+  return (
+    <aside id="ask" aria-label="Ask Prior" className="flex h-screen min-h-0 min-w-0 flex-col border-l border-ln bg-surface max-[900px]:fixed max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-25 max-[900px]:w-[min(400px,100vw)]">
+      <div className="flex h-12 flex-none items-center gap-2 border-b border-ln pr-3 pl-4">
+        <Icon name="sparkle" className="text-d1" />
+        <span className="min-w-0 truncate font-medium text-ink">
+          Ask Prior <span className="font-normal text-sub">· {agentName}</span>
+        </span>
+        <span className="pill ml-auto">Live</span>
+        <button type="button" className="more" aria-label="Close Ask Prior" title="Close · ⌘J" onClick={() => setAskOpen(false)}>
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+
+      <div ref={bodyRef} aria-live="polite" className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto px-4 py-5">
+        {thread.length === 0 ? (
+          <div>
+            <p className="h mb-0.5">Ask about {agentName}</p>
+            <p className="text-sub">Answers read the cases and rules this console has loaded for your agent. The key stays on the server.</p>
+          </div>
+        ) : null}
+
+        {thread.map((m, i) => (
+          <div key={i} className="flex flex-col gap-3">
+            <p className="max-w-[85%] self-end rounded-[14px_14px_4px_14px] bg-ink px-3 py-2 text-on-ink">{m.q}</p>
+            {m.pending ? (
+              <p className="flex items-center gap-2 text-sub">
+                <span className="spin" />
+                Reading cases and rules…
+              </p>
+            ) : m.error ? (
+              <div role="alert" className="rounded-[10px] border border-ln bg-soft px-3 py-2.5 text-tx">
+                <p>{m.error}</p>
+                <p className="mt-1 text-xs text-sub">
+                  Set <span className="font-mono">LLM_API_KEY</span> on the console to turn this on.
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2.5 text-ink">
+                <p className="whitespace-pre-wrap">{m.answer}</p>
+                {m.sources?.length ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="lab">Sources</span>
+                    {m.sources.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        onClick={() => openPanel(s.startsWith("case_") ? "case" : "rule", s)}
+                        className="rounded border border-transparent bg-soft px-[7px] py-[5px] font-mono text-xs leading-none text-ink transition-colors hover:border-strong"
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+                <p className="font-mono text-xs text-sub">
+                  {m.model ? `${m.model} · ${m.ms ?? 0} ms` : ""}
+                </p>
+              </div>
+            )}
+          </div>
+        ))}
+
+        {left.length ? (
+          <div className="flex flex-col items-start gap-2">
+            {left.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => void ask(s)}
+                disabled={busy}
+                className="min-h-8 rounded-full border border-ln px-3 py-1.5 text-left text-ink transition-colors hover:bg-soft disabled:opacity-60 max-[640px]:min-h-11"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </div>
+
+      <form
+        className="mx-4 mt-3 mb-4 flex flex-none items-center gap-2 rounded-[10px] border border-ln py-1.5 pr-1.5 pl-3 transition-colors focus-within:border-strong"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void ask(input);
+        }}
+      >
+        <input
+          ref={inRef}
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Ask about trades, rules or memory…"
+          aria-label="Ask about trades, rules or memory"
+          autoComplete="off"
+          maxLength={400}
+          className="h-7 min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-sub"
+        />
+        <button type="submit" aria-label="Send" disabled={busy || !input.trim()} className="grid size-7 flex-none place-items-center rounded-md bg-ink text-on-ink hover:bg-[var(--ink-hover)] disabled:opacity-50 max-[640px]:size-11">
+          <Icon name="up" size={14} />
+        </button>
+      </form>
+    </aside>
+  );
+}
+
+/* ---------- sample ---------- */
+
+function SampleAskPrior() {
+  const agentName = useAgentName();
+  const { setAskOpen, asOf, openPanel } = useConsole();
+  const [thread, setThread] = useState<{ q: string; k?: QKey }[]>([]);
+  const [saved, setSaved] = useState(false);
+  const [input, setInput] = useState("");
+  const inRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const left = (Object.keys(QAS) as QKey[]).filter((k) => !thread.some((m) => m.k === k));
+  const asOfLabel = AS_OF_PRESETS.find((p) => p.id === asOf)?.short ?? "Now";
+
+  useEffect(() => {
+    const t = setTimeout(() => inRef.current?.focus(), 30);
+    return () => clearTimeout(t);
+  }, []);
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: bodyRef.current.scrollHeight });
   }, [thread]);
@@ -149,7 +333,6 @@ function SampleAskPrior() {
     </div>
   ) : null;
 
-  if (!askOpen) return null;
   return (
     <aside id="ask" aria-label="Ask Prior" className="flex h-screen min-h-0 min-w-0 flex-col border-l border-ln bg-surface max-[900px]:fixed max-[900px]:inset-y-0 max-[900px]:right-0 max-[900px]:z-25 max-[900px]:w-[min(400px,100vw)]">
       <div className="flex h-12 flex-none items-center gap-2 border-b border-ln pr-3 pl-4">
@@ -166,7 +349,7 @@ function SampleAskPrior() {
         {thread.length === 0 ? (
           <div>
             <p className="h mb-0.5">Ask about {agentName}</p>
-            <p className="text-sub">Answers cite the cases and rules they used.</p>
+            <p className="text-sub">Answers cite the cases and rules they used. Sample data.</p>
           </div>
         ) : null}
         {thread.map((m, i) => {

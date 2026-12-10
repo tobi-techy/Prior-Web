@@ -16,6 +16,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { Term } from "@/components/ui/term";
 import { R14_EVIDENCE } from "@/lib/data/rules";
 import { evidenceWords, usd } from "@/lib/evidence";
+import { useRuleNet } from "@/lib/hooks/rule-net";
 import type { Rule, RuleVersion } from "@/lib/types";
 import { useConsole } from "@/lib/state/console-context";
 import { useViewMode } from "@/lib/view-mode";
@@ -87,6 +88,8 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
   const [api, setApi] = useState<"0" | "1" | "2">("0");
   const [toast, setToast] = useState("");
   const { mutate } = useSWRConfig();
+  // Before the early return: a hook may not be skipped when the panel is closed.
+  const netAfter = useRuleNet(isLive && rule ? rule.id : null);
   if (!rule) return <SlideOver open={false} onClose={onClose} title="">{null}</SlideOver>;
   const [stLabel, stTone] = STATUS[rule.status];
   const t: Tab = !dev && (tab === "json" || tab === "api") ? "overview" : tab;
@@ -101,7 +104,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
     { l: rule.status === "proposed" ? "Seen in shadow" : "Fired", v: String(isR14 ? 63 : rule.status === "proposed" ? fired : rule.firesTotal), c: isLive ? "on recorded cases" : rule.status === "proposed" ? "would have fired, this week" : "this week" },
     { l: "Saved", v: armed && rule.savedUsd ? usd(rule.savedUsd, false) : "—", c: armed ? (rule.dumpsAvoided ? `${rule.dumpsAvoided} dumps avoided` : rule.kind === "playbook" ? "ahead of SOL" : "settled fires") : "not armed yet", tone: armed && rule.savedUsd ? ("win" as const) : undefined },
     { l: "Missed", v: armed ? usd(rule.missedUsd, false) : "—", c: armed ? `${rule.runnersMissed} runner${rule.runnersMissed === 1 ? "" : "s"} missed` : "not armed yet" },
-    { l: "Net effect", v: armed ? usd(net) : "—", c: armed ? `hit rate ${isLive ? Math.round(rule.hitRate * 100) : rule.hitRate}%` : "arms on approval", tone: armed && net > 0 ? ("win" as const) : undefined },
+    { l: "Net effect", v: armed ? usd(net) : "—", c: armed ? `before fees · hit rate ${isLive ? Math.round(rule.hitRate * 100) : rule.hitRate}%` : "arms on approval", tone: armed && net > 0 ? ("win" as const) : undefined },
   ];
   const approveId = rule.status === "proposed" || isLive ? rule.id : "R-21";
   const apiCode = [
@@ -120,7 +123,8 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
     evidence_ids: isR14 ? R14_EVIDENCE.support.map((c) => c.caseId) : [],
     record: isR14 ? { fired: 63, saved_usd: 412, dumps_avoided: 21, missed_usd: 35, runners_missed: 3, hit_rate: 0.87 } : { fired, saved_usd: rule.savedUsd, n: rule.n },
   };
-  const act = (msg: string) => setToast(msg);
+  /** Sample mode only: the toast says so rather than claiming a write that never happened. */
+  const act = (msg: string) => setToast(`Sample: ${msg}`);
   /** Live rule actions: POST /v1/rules/{id}/approve or /pause (admin scope), then refresh every rules list. */
   const run = async (verb: "approve" | "pause") => {
     setToast(verb === "approve" ? "Approving…" : "Pausing…");
@@ -230,6 +234,15 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
               <Stat key={r.l} label={r.l} value={r.v} context={r.c} tone={r.tone} />
             ))}
           </div>
+          {netAfter ? (
+            <p className="mt-2 text-xs text-sub">
+              After fees:{" "}
+              <span className={`font-mono ${netAfter.netUsd >= 0 ? "text-win" : "text-loss"}`}>{usd(netAfter.netUsd)}</span> across {netAfter.cases} attributed case
+              {netAfter.cases === 1 ? "" : "s"}
+              {netAfter.feesUsd ? ` · ${usd(netAfter.feesUsd, false)} in execution fees` : ""}
+              {netAfter.missingFees ? ` · ${netAfter.missingFees} with no fee record, so this is a lower bound` : ""}
+            </p>
+          ) : null}
           <Section label="How sure Prior is">
             {ev && rule.fdr != null ? (
               <p className="text-ink">
@@ -242,8 +255,15 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
               Based on <span className="font-mono text-tx">{rule.n}</span> settled cases.{" "}
               {rule.holdout ? (
                 <>
-                  On <span className="font-mono text-tx">{rule.holdout.n}</span> <Term k="holdout">holdout</Term> cases it never learned from, it {rule.holdout.excess >= 0 ? "beat" : "trailed"} SOL by{" "}
-                  <span className={`font-mono ${rule.holdout.excess >= 0 ? "text-win" : "text-loss"}`}>{Math.abs(rule.holdout.excess).toFixed(1)}%</span>.
+                  On <span className="font-mono text-tx">{rule.holdout.n}</span> <Term k="holdout">holdout</Term> cases it never learned from,{" "}
+                  {rule.holdout.excess == null ? (
+                    <>the API reported no mean edge for that slice.</>
+                  ) : (
+                    <>
+                      it {rule.holdout.excess >= 0 ? "beat" : "trailed"} SOL by{" "}
+                      <span className={`font-mono ${rule.holdout.excess >= 0 ? "text-win" : "text-loss"}`}>{Math.abs(rule.holdout.excess).toFixed(1)}%</span>.
+                    </>
+                  )}
                 </>
               ) : (
                 <>Not tested on <Term k="holdout">holdout</Term> cases yet.</>
@@ -254,7 +274,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
                 n={rule.n}
                 {rule.ci ? ` · 95% CI ${rule.ci[0].toFixed(2).replace("-", "−")}–${rule.ci[1].toFixed(2)}` : ""}
                 {rule.fdr != null ? ` · fdr=${rule.fdr.toFixed(2)}` : ""}
-                {rule.holdout ? ` · holdout n=${rule.holdout.n} excess=${rule.holdout.excess.toFixed(1)}%` : ""}
+                {rule.holdout ? ` · holdout n=${rule.holdout.n} excess=${rule.holdout.excess == null ? "—" : rule.holdout.excess.toFixed(1)}%` : ""}
               </p>
             ) : null}
           </Section>

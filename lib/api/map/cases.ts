@@ -75,6 +75,10 @@ export function mapCaseDetail(
   }));
 
   const row = mapCase(c);
+  // Fees only exist when the API sends an execution record; when it does, the panel can show what is left after them.
+  const execution = proofOf(c.execution);
+  const feesUsd = execution?.feesUsd ?? null;
+  const netPnlUsd = row.pnlUsd != null && feesUsd != null ? row.pnlUsd - feesUsd : null;
   const o = settledOutcome(c);
   const recalledRules = (c.recalled?.retrieved ?? []).filter((r) => r.type === "rule");
   const matched = recalledRules.filter((r) => r.matched);
@@ -118,6 +122,9 @@ export function mapCaseDetail(
   return {
     id: c.id,
     title: `${verb} $${row.token} on ${watDayTime(c.decided_at)} WAT. ${result}`,
+    pnlUsd: row.pnlUsd,
+    feesUsd,
+    netPnlUsd,
     why: {
       headline: firedHandles.length
         ? `Prior's recall matched ${firedHandles.join(", ")} for this ${row.decision.toLowerCase()}.`
