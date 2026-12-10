@@ -35,6 +35,7 @@ pnpm dev                     # http://localhost:3000
 | `PRIOR_API_TIMEOUT_MS` | `30000` | Upstream read timeout. Timeouts are not retried; refused connections and 502/503/504 retry twice. |
 | `PRIOR_API_POST_TIMEOUT_MS` | `15000` | Upstream write timeout (recall, replay, approve, revoke). |
 | `AUTH_MODE` | `single` | `single` is the pre-auth console (one key, no database). `multi` turns on accounts. |
+| `CONSOLE_ALLOW_WRITES` | empty | In `AUTH_MODE=single` the console is read-only: every GET and `POST /v1/recall` reach the API, everything else answers `403 writes_disabled` and write buttons stay hidden. `1` (also `true`, `yes`, `on`) allows keys, replay and the rule gate again. Has no effect in multi mode. |
 | `PRIOR_SERVICE_KEY` | empty | Service key with scope `provision`, used in `AUTH_MODE=multi`. Creates accounts and agents and mints session keys; it cannot read trading data. Server-only. |
 | `BETTER_AUTH_URL` | empty | Public origin of the console. Magic links and OAuth callbacks are built from it. Required when `AUTH_MODE=multi`. |
 | `BETTER_AUTH_SECRET` | empty | Signs session cookies and magic-link tokens. 32+ random bytes. Required when `AUTH_MODE=multi`. |
@@ -77,6 +78,8 @@ With `AUTH_MODE=multi`, the console owns identity and the Prior API owns tenancy
 - Every proxied call resolves session -> `user_tenant` -> a session key for the active agent (`lib/api/server/session-keys.ts`): 15-minute TTL, minted in single flight, refreshed below 20 % of its life, and re-minted once after an upstream 401. The read cache is namespaced per agent, so no body crosses agents. No token ever reaches the browser.
 
 Point `PRIOR_API_URL` at the API and give the console a `PRIOR_SERVICE_KEY` minted by the API's bootstrap (`PRIOR_BOOTSTRAP_SERVICE_KEY`). `AUTH_MODE=single` keeps the old behaviour for local dev and e2e and needs neither auth nor a database.
+
+A single-mode deployment that is meant to be a public read-only window needs nothing else: leave `CONSOLE_ALLOW_WRITES` unset and the proxy refuses every write path (`/v1/keys`, `/v1/keys/:id/revoke`, `/v1/cases/:id/replay`, `/v1/rules/:id/{approve,pause,reject}`) with `403 writes_disabled` before it reaches the API, while the console hides the buttons that would trigger them. The key it holds needs only read scope and `recall`. Local dev and e2e set `CONSOLE_ALLOW_WRITES=1` because they drive those buttons.
 
 ## Deploy to Cloudflare
 

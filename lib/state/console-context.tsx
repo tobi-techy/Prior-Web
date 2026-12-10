@@ -6,6 +6,8 @@ export type Env = "test" | "live";
 export type PanelKind = "case" | "rule" | "checkback";
 
 interface ConsoleState {
+  /** False when the deployment is read only: no key writes, rule changes or replays from here. */
+  writes: boolean;
   env: Env;
   setEnv: (e: Env) => void;
   asOf: string;
@@ -32,7 +34,7 @@ interface ConsoleState {
 
 const Ctx = createContext<ConsoleState | null>(null);
 
-export function ConsoleProvider({ children }: { children: ReactNode }) {
+export function ConsoleProvider({ children, writes = true }: { children: ReactNode; writes?: boolean }) {
   const [env, setEnv] = useState<Env>("live");
   const [asOf, setAsOf] = useState("");
   const [subject, setSubject] = useState("");
@@ -49,8 +51,8 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   const closePanel = useCallback(() => setPanel(null), []);
 
   const value = useMemo(
-    () => ({ env, setEnv, asOf, setAsOf, subject, setSubject, askOpen, toggleAsk, setAskOpen, apiOpen, setApiOpen, paletteOpen, setPaletteOpen, navOpen, setNavOpen, toggleNav, closeNav, panel, openPanel, closePanel }),
-    [env, asOf, subject, askOpen, toggleAsk, apiOpen, paletteOpen, navOpen, toggleNav, closeNav, panel, openPanel, closePanel],
+    () => ({ writes, env, setEnv, asOf, setAsOf, subject, setSubject, askOpen, toggleAsk, setAskOpen, apiOpen, setApiOpen, paletteOpen, setPaletteOpen, navOpen, setNavOpen, toggleNav, closeNav, panel, openPanel, closePanel }),
+    [writes, env, asOf, subject, askOpen, toggleAsk, apiOpen, paletteOpen, navOpen, toggleNav, closeNav, panel, openPanel, closePanel],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

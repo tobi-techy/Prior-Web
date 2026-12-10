@@ -124,6 +124,7 @@ describe("proxy", () => {
   });
 
   it("clears cached reads after a successful write", async () => {
+    vi.stubEnv("CONSOLE_ALLOW_WRITES", "1"); // single mode refuses writes unless the console opts in
     mockUpstream(() => ok({ ok: true }));
     const { proxy } = await load();
     await proxy(req("/v1/rules"), segs("/v1/rules"));

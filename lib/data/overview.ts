@@ -34,7 +34,7 @@ export const OVERVIEW: OverviewData = {
       id: "r21",
       title: "Approve new rule R-21?",
       detail: "Skip coins with fewer than 500 holders after 10 min · seen 12 times",
-      actions: [{ label: "Approve", primary: true, action: "approve-r21" }, { label: "Edit", action: "rule:R-21" }],
+      actions: [{ label: "Review R-21", primary: true, action: "rule:R-21" }],
     },
     {
       id: "moodeng",

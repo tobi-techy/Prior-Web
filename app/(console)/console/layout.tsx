@@ -9,6 +9,7 @@ import { requireConsoleAccess } from "@/lib/auth/session";
 import { ConfigError } from "@/components/console/config-error";
 import { isLive } from "@/lib/api/config";
 import { authProblems, reportProblemsOnce, settingsProblems } from "@/lib/api/server/env";
+import { writesEnabled } from "@/lib/api/proxy/policy";
 
 export const metadata: Metadata = {
   title: { default: "Console", template: "%s · Prior console" },
@@ -46,7 +47,7 @@ export default async function ConsoleLayout({ children }: { children: React.Reac
   }
 
   return (
-    <ConsoleShell user={user} agents={agents} activeAgentId={activeAgentId} guest={guest} guestWarming={guestWarming}>
+    <ConsoleShell user={user} agents={agents} activeAgentId={activeAgentId} guest={guest} guestWarming={guestWarming} writes={writesEnabled()}>
       {children}
     </ConsoleShell>
   );

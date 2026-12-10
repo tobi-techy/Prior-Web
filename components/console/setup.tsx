@@ -10,6 +10,7 @@ import { useConsole } from "@/lib/state/console-context";
 import Link from "next/link";
 import { isLive } from "@/lib/api/config";
 import { useAgentName, useSetupProgress } from "@/lib/hooks/data";
+import { LoadReplay } from "./load-replay";
 
 const AGENT_PROMPT = "Install the prior Python SDK, run prior init --agent launch-scout, then call p.recall before each trade decision and p.record after it.";
 
@@ -94,7 +95,12 @@ function LiveSetup() {
                 Open your cases
               </Link>
             </div>
-          ) : null}
+          ) : (
+            <div className="mt-4 border-t border-ln pt-4">
+              <p className="mb-2.5 text-sub">Reading the console before your agent records anything? Fill it from the demo replay.</p>
+              <LoadReplay hint="The newest few hundred demo cases with their check-backs, plus its rules and one replay report." />
+            </div>
+          )}
         </Step>
       </div>
     </div>

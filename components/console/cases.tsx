@@ -26,6 +26,7 @@ import { Dropdown } from "./dropdown";
 import { useDismiss } from "./use-dismiss";
 
 function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
+  const { writes } = useConsole();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -64,9 +65,11 @@ function RowMenu({ c, onOpen }: { c: Case; onOpen: () => void }) {
           <button type="button" role="menuitem" className="mi" onClick={() => (close(), onOpen())}>
             Open case
           </button>
+          {writes ? (
           <button type="button" role="menuitem" className="mi" onClick={() => void replay()} disabled={busy}>
             {busy ? "Replaying…" : "Replay audit"}
           </button>
+          ) : null}
           <button type="button" role="menuitem" className="mi" onClick={() => void copyLink()}>
             {copied ? "Link copied" : "Copy case link"}
           </button>

@@ -8,10 +8,10 @@
 import { revalidatePath } from "next/cache";
 import { PriorApiError } from "@/lib/api/errors";
 import { AGENT_LIMIT } from "@/lib/agents";
-import { createAgent, listAgents, provisionAccount } from "@/lib/api/server/provision";
+import { createAgent, listAgents, loadReplay, provisionAccount } from "@/lib/api/server/provision";
 import { revokeUserSessionKeys } from "@/lib/api/server/session-keys";
 import { readTenant, setActiveAgent, writeTenant } from "@/lib/api/server/tenant";
-import type { ProvisionAgent } from "@/lib/api/schemas/provision";
+import type { ProvisionAgent, ProvisionReplay } from "@/lib/api/schemas/provision";
 import { getSession } from "@/lib/auth/session";
 
 export type ActionResult<T> = { ok: true; data: T } | { ok: false; type: string; error: string };
@@ -107,6 +107,25 @@ export async function createNewAgent(rawName: string): Promise<ActionResult<Agen
     revalidatePath("/console", "layout");
     return { ok: true, data: { agents: [...agents, created], activeAgentId: created.id } };
   } catch (e) {
+    return failure(e);
+  }
+}
+
+/**
+ * Fills the console's active agent from the demo replay, so a brand-new account has cases, check-backs,
+ * rules and a report to read before its own agent records anything. Refused once the agent holds cases.
+ */
+export async function loadDemoReplay(): Promise<ActionResult<ProvisionReplay>> {
+  const session = await getSession();
+  if (!session?.user) return { ok: false, type: "unauthorized", error: "Sign in to fill this agent." };
+  try {
+    const tenant = await tenantFor(session.user.id);
+    if (!tenant.activeAgentId) throw new PriorApiError(409, "setup_incomplete", "Finish setting up your agent first");
+    const replay = await loadReplay(tenant.accountId, tenant.activeAgentId);
+    revalidatePath("/console", "layout");
+    return { ok: true, data: replay };
+  } catch (e) {
+    if (e instanceof PriorApiError && e.status === 409) return { ok: false, type: "conflict", error: "This agent already holds cases of its own, so the demo replay was not copied." };
     return failure(e);
   }
 }

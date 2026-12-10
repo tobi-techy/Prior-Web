@@ -29,6 +29,7 @@ const COLS = "grid grid-cols-[56px_minmax(160px,1fr)_88px_104px_96px_170px_72px_
 function Row({ r, onOpen, done, onDecide }: { r: Rule; onOpen: () => void; done?: string; onDecide: (msg: string) => void }) {
   const fires = r.fires7d ? r.fires7d.reduce((a, b) => a + b, 0) : r.firesTotal;
   const { dev } = useViewMode();
+  const { writes } = useConsole();
   return (
     <div
       role="button"
@@ -60,7 +61,7 @@ function Row({ r, onOpen, done, onDecide }: { r: Rule; onOpen: () => void; done?
       )}
       <span className={`justify-self-end text-right font-mono text-xs ${r.savedUsd ? "font-medium text-win" : "text-sub"}`}>{r.savedUsd ? `$${r.savedUsd}` : "—"}</span>
       <span className="flex justify-end gap-1.5 justify-self-end" onClick={(e) => e.stopPropagation()}>
-        {r.status === "proposed" ? (
+        {r.status === "proposed" && writes ? (
           done ? (
             <span className="text-xs text-sub">{done}</span>
           ) : (
@@ -73,6 +74,8 @@ function Row({ r, onOpen, done, onDecide }: { r: Rule; onOpen: () => void; done?
               </button>
             </>
           )
+        ) : r.status === "proposed" ? (
+          done ? <span className="text-xs text-sub">{done}</span> : null
         ) : null}
       </span>
     </div>

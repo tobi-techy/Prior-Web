@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Adapters } from "@/components/marketing/adapters";
 import { Builders } from "@/components/marketing/builders";
 import { CtaBand } from "@/components/marketing/cta-band";
 import { Features } from "@/components/marketing/features";
@@ -8,9 +7,7 @@ import { Footer } from "@/components/marketing/footer";
 import { Hero } from "@/components/marketing/hero";
 import { HowItWorks } from "@/components/marketing/how-it-works";
 import { LogoSprite } from "@/components/marketing/logo-sprite";
-import { Notebook } from "@/components/marketing/notebook";
 import { Playbooks } from "@/components/marketing/playbooks";
-import { Principles } from "@/components/marketing/principles";
 import { Problem } from "@/components/marketing/problem";
 import { Reveal } from "@/components/marketing/reveal";
 
@@ -41,11 +38,17 @@ const STRUCTURED_DATA = {
   ],
 };
 
+/**
+ * Before first paint: the landing is dark unless the visitor picked Light (next-themes stores it under "theme").
+ * Nonced for the CSP in middleware.ts, which is also why the JSON-LD below carries the same nonce.
+ */
+const THEME_SCRIPT = `try{document.documentElement.setAttribute("data-mk-theme",localStorage.getItem("theme")==="light"?"light":"dark")}catch(e){}`;
+
 export default async function LandingPage() {
-  // The CSP allows scripts only with this request's nonce, JSON-LD included.
   const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <div className="mk-root" id="top">
+      <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       <LogoSprite />
       <Hero />
       <main>
@@ -53,10 +56,7 @@ export default async function LandingPage() {
         <Features />
         <Playbooks />
         <HowItWorks />
-        <Notebook />
         <Builders />
-        <Adapters />
-        <Principles />
         <CtaBand />
       </main>
       <Footer />

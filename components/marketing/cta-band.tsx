@@ -1,4 +1,6 @@
 /* eslint-disable @next/next/no-img-element -- art-directed photos and logos, ported 1:1 from the static landing */
+import Link from "next/link";
+import { entryHref } from "@/lib/auth/mode";
 import { CopyPromptButton } from "./copy-buttons";
 
 export function CtaBand() {
@@ -9,9 +11,9 @@ export function CtaBand() {
         <div className="mk-ctacard">
           <h2>Give your agent a trader&apos;s memory.</h2>
           <div className="mk-actions">
-            <a className="mk-btn mk-btn--ink" href="/sign-up">
+            <Link className="mk-btn mk-btn--ink" href={entryHref()}>
               Start building for free →
-            </a>
+            </Link>
             <CopyPromptButton label="Copy setup prompt" />
           </div>
         </div>

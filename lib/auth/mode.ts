@@ -6,8 +6,8 @@
  */
 export type AuthMode = "single" | "multi";
 
-export function authMode(): AuthMode {
-  return process.env.AUTH_MODE === "multi" ? "multi" : "single";
+export function authMode(env: NodeJS.ProcessEnv = process.env): AuthMode {
+  return env.AUTH_MODE === "multi" ? "multi" : "single";
 }
 
 export const isMultiAuth = () => authMode() === "multi";
@@ -28,4 +28,12 @@ export function safeNextPath(value: string | string[] | undefined, fallback = "/
 /** The GitHub button only appears when the deployment has an OAuth app for it. */
 export function githubEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET);
+}
+
+/**
+ * Where a "start building" or "sign in" link leads. Single mode has no accounts to create, and its
+ * auth routes only send people back into the console, so the link goes straight there.
+ */
+export function entryHref(env: NodeJS.ProcessEnv = process.env): "/sign-up" | "/console/overview" {
+  return authMode(env) === "multi" ? "/sign-up" : "/console/overview";
 }

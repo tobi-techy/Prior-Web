@@ -59,7 +59,7 @@ export type CaseSort = (typeof CASE_SORTS)[number];
 export const DEFAULT_CASE_SORT: CaseSort = "decided_at_desc";
 
 /** Which check-backs a screen asks for; "" is every status, in the API's own order. */
-export type CheckBackStatus = "" | "pending" | "settled" | "failed";
+export type CheckBackStatus = "" | "pending" | "settled" | "failed" | "expired";
 
 export const key = {
   health: () => "health",

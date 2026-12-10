@@ -77,7 +77,7 @@ export interface CaseDetail {
   why: { headline: string; detail: string };
   inputs: DecisionInput[];
   nearest: SimilarCase[];
-  audit: { passed: boolean; line: string };
+  audit: { state: "passed" | "failed" | "not_run"; passed: boolean; line: string };
   trace: TraceStep[];
   snapshot: { label: string; value: string; venue?: string }[];
   recalled: { id: string; text: string; result: "Matched" | "Did not fire" }[];
@@ -94,6 +94,25 @@ export interface CaseDetail {
   json: Record<string, unknown>;
   /** On-chain proof of the execution: tx signature, explorer link, fill numbers. Absent in sample mode. */
   proof?: ExecutionProof | null;
+  /** ISO instant the agent decided. Drives the replay log's times. */
+  decidedAt?: string;
+  /** What the agent decided and on which token, for the replay log's Decide row. */
+  decision?: Decision;
+  token?: string;
+  /** Every scheduled check-back, in horizon order. */
+  checkBacks?: CaseCheckBack[];
+  /** Rules or playbooks this case produced once it settled. */
+  learned?: { id: string; kind: "rule" | "playbook" }[];
+}
+
+export interface CaseCheckBack {
+  horizon: string;
+  /** ISO instant it was due. */
+  dueAt: string;
+  status: "pending" | "settled" | "failed" | "expired";
+  /** Result word for a settled check-back ("−18%", "Win"). */
+  result?: string;
+  tone?: "win" | "loss";
 }
 
 export type RuleStatus = "active" | "proposed" | "paused";
@@ -199,7 +218,7 @@ export interface CheckBack {
   /** Full due time with zone. */
   dueAt: string;
   subject: string;
-  status: "Checking back" | "Overdue" | "Settled" | "Failed";
+  status: "Checking back" | "Overdue" | "Settled" | "Failed" | "Expired";
   /** Token price at decision and at the check (from the API; null when it read none). */
   price: { decision: number | null; now: number | null; settle: number | null };
   /** SOL at decision and at the check. */

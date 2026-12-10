@@ -20,6 +20,7 @@ import { SCOPES } from "@/lib/data/keys";
 import { relMinutes } from "@/lib/format";
 import { useAgentName, useKeys } from "@/lib/hooks/data";
 import type { ApiKey } from "@/lib/types";
+import { useConsole } from "@/lib/state/console-context";
 import { useDismiss } from "./use-dismiss";
 
 function KeyMenu({ k, onRevoke }: { k: ApiKey; onRevoke: () => void }) {
@@ -68,6 +69,7 @@ export function ApiKeys() {
 
 function ApiKeysView({ data }: { data: ApiKey[] }) {
   const agentName = useAgentName();
+  const { writes } = useConsole();
   const { mutate } = useSWRConfig();
   // Sample mode keeps edits in local state; live mode always renders the API's list.
   const [local, setLocal] = useState<ApiKey[]>(data);
@@ -128,13 +130,13 @@ function ApiKeysView({ data }: { data: ApiKey[] }) {
         <p className="h min-w-0 truncate">
           {keys.length} keys, {active.length} active. Last used {isLive ? (lastDay ?? "never") : relMinutes(last)}.
         </p>
-        <button
-          type="button"
-          className="btn btn-ink ml-auto"
-          onClick={() => setOpen(true)}
-        >
-          Create key
-        </button>
+        {writes ? (
+          <button type="button" className="btn btn-ink ml-auto" onClick={() => setOpen(true)}>
+            Create key
+          </button>
+        ) : (
+          <span className="ml-auto text-xs text-sub">Read only: this console cannot mint keys.</span>
+        )}
       </div>
       {err && !open ? (
         <p role="alert" className="mb-3 text-loss">
@@ -190,7 +192,7 @@ function ApiKeysView({ data }: { data: ApiKey[] }) {
                     <b className="block leading-[18px] font-medium text-ink">{k.createdBy ?? "—"}</b>
                     <small className="block text-xs leading-4 text-sub">{k.revoked ? `Revoked ${k.revoked}` : `Created ${k.created}`}</small>
                   </td>
-                  <td>{k.revoked ? null : <KeyMenu k={k} onRevoke={() => void revoke(k)} />}</td>
+                  <td>{k.revoked || !writes ? null : <KeyMenu k={k} onRevoke={() => void revoke(k)} />}</td>
                 </tr>
               );
             })}

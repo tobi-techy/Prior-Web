@@ -1,4 +1,5 @@
-import type { Case, CaseDetail, DecisionInput, SimilarCase, TraceStep, TradeVenue } from "@/lib/types";
+import { apiTimeMs } from "@/lib/time";
+import type { Case, CaseCheckBack, CaseDetail, DecisionInput, SimilarCase, TraceStep, TradeVenue } from "@/lib/types";
 
 /** Sample cases for Launch scout. "Now" is Thu 3 Dec 2026, 11:26 WAT. */
 export const CASES: Case[] = [
@@ -148,7 +149,7 @@ export const MOODENG_DETAIL: CaseDetail = {
     { caseId: "case_7d02f1", coin: "fartcoin", token: "FARTCOIN", similarity: 0.88, decision: "Buy", outcome: "Loss", excess: "−79%", settled: "3 Dec" },
     { caseId: "case_2a91c4", coin: "goat", token: "GOAT", similarity: 0.83, decision: "Buy", outcome: "Win", excess: "+38%", settled: "3 Dec" },
   ],
-  audit: { passed: true, line: "Nothing from after 11:31:04 WAT was used. 58 memory objects checked, 0 from the future." },
+  audit: { state: "passed", passed: true, line: "Nothing from after 11:31:04 WAT was used. 58 memory objects checked, 0 from the future." },
   trace: [
     { at: "11:31:01.204", step: "prior_check received", ms: 0, detail: "token=$MOODENG side=buy size_usd=50 subject=wallet_7xk" },
     { at: "11:31:01.231", step: "snapshot.load", ms: 27, detail: "holders=1204 top10=0.31 pool_usd=84000 age_min=14" },
@@ -215,7 +216,30 @@ export const MOODENG_DETAIL: CaseDetail = {
     status: "needs_review",
     review_reason: "contradicts R-14 via subject override",
   },
+  decidedAt: "2026-12-02T10:31:01.334Z",
+  decision: "Buy",
+  token: "MOODENG",
+  checkBacks: [
+    { horizon: "6h", dueAt: "2026-12-02T16:31:01Z", status: "settled" },
+    { horizon: "24h", dueAt: "2026-12-03T10:31:01Z", status: "settled", result: "−18%", tone: "loss" },
+  ],
 };
+
+/** 6h and 24h check-backs for a sample case: settled with the outcome, or still pending. */
+function checkBacksFor(c: Case, decidedMs: number): CaseCheckBack[] {
+  const at = (h: number) => new Date(decidedMs + h * 3_600_000).toISOString();
+  if (c.outcome === "Checking back")
+    return [
+      { horizon: "6h", dueAt: at(6), status: "pending" },
+      { horizon: "24h", dueAt: at(24), status: "pending" },
+    ];
+  const good = c.outcome === "Win" || c.outcome === "Dump avoided";
+  const word = c.outcome === "Dump avoided" ? "Dump avoided" : c.outcome === "Runner missed" ? "Runner missed" : `${(c.pnlUsd ?? 0) < 0 ? "−" : "+"}$${Math.abs(c.pnlUsd ?? 0)}`;
+  return [
+    { horizon: "6h", dueAt: at(6), status: "settled" },
+    { horizon: "24h", dueAt: at(24), status: "settled", result: word, tone: good ? "win" : "loss" },
+  ];
+}
 
 /** A shorter detail for any other case, built from its row. */
 export function caseDetailFor(c: Case): CaseDetail {
@@ -253,7 +277,7 @@ export function caseDetailFor(c: Case): CaseDetail {
     },
     inputs,
     nearest,
-    audit: { passed: true, line: `Nothing from after ${c.seenAt} WAT on ${day} Dec was used. ${40 + (c.id.charCodeAt(7) % 30)} memory objects checked, 0 from the future.` },
+    audit: { state: "passed", passed: true, line: `Nothing from after ${c.seenAt} WAT on ${day} Dec was used. ${40 + (c.id.charCodeAt(7) % 30)} memory objects checked, 0 from the future.` },
     trace: traceFor(c, firedId),
     snapshot: [
       { label: "Holders", value: f.holders.toLocaleString("en-US") },
@@ -275,5 +299,10 @@ export function caseDetailFor(c: Case): CaseDetail {
       snapshot: { holders: f.holders, top10_share: f.top10 / 100, pool_usd: f.poolUsd, age_min: f.ageMin, deployer_launches_24h: f.deployer24h, sol_intraday: f.solDayPct / 100 },
       refuser: firedId ? `rule:${firedId}` : null, outcome: c.outcome.toLowerCase().replace(" ", "_"), pnl_usd: c.pnlUsd, status: c.state,
     },
+    decidedAt: new Date(apiTimeMs(c.decidedAt)).toISOString(),
+    decision: c.decision,
+    token: c.token,
+    checkBacks: checkBacksFor(c, apiTimeMs(c.decidedAt)),
+    learned: c.outcome === "Dump avoided" && firedId ? [{ id: firedId, kind: "rule" }] : c.outcome === "Win" && c.decision === "Buy" ? [{ id: "P-02", kind: "playbook" }] : undefined,
   };
 }
