@@ -14,6 +14,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { schema } from "@/db/schema";
 import { COOKIE_PREFIX } from "@/lib/auth/constants";
 import { MagicLinkQuota } from "@/lib/auth/limits";
+import { continueLink, verifyHref } from "@/lib/auth/continue-link";
 import { magicLinkEmail, type EmailMessage } from "@/lib/auth/email";
 import { createAuth } from "@/lib/auth/server";
 
@@ -76,6 +77,14 @@ function lastLink(): URL {
   return new URL(match[0]);
 }
 
+/** The verify GET a person's click reaches, rebuilt from the fragment the email carries. */
+function lastVerifySearch(): string {
+  const emailed = lastLink();
+  const link = continueLink(emailed.hash);
+  if (!link) throw new Error("the email carried no token");
+  return new URL(verifyHref(link), BASE).search;
+}
+
 beforeAll(async () => {
   const client = new PGlite();
   db = drizzle(client, { schema }) as unknown as Db;
@@ -108,11 +117,13 @@ describe("console auth on the generated schema", () => {
     expect(response.status).toBe(200);
     expect(sent).toHaveLength(1);
     const link = lastLink();
-    expect(link.pathname).toBe("/api/auth/magic-link/verify");
-    expect(link.searchParams.get("callbackURL")).toBe("/console/overview");
-    expect(link.toString()).toContain("token=");
+    expect(link.pathname).toBe("/sign-in/continue");
+    expect(link.search).toBe("");
+    expect(link.hash).toContain("token=");
+    const search = lastVerifySearch();
+    expect(new URLSearchParams(search).get("callbackURL")).toBe("/console/overview");
 
-    const verified = await call(`/magic-link/verify${link.search}`, { method: "GET", headers: {} });
+    const verified = await call(`/magic-link/verify${search}`, { method: "GET", headers: {} });
     expect(verified.status).toBe(302);
     expect(verified.headers.get("location")).toBe(`${BASE}/console/overview`);
     const setCookie = verified.headers.getSetCookie().join("; ");
@@ -130,14 +141,32 @@ describe("console auth on the generated schema", () => {
     expect(body.user.email).toBe("newcomer@northline.xyz");
     expect(body.user.emailVerified).toBe(true);
 
-    const replay = await call(`/magic-link/verify${link.search}`, { method: "GET", headers: {} });
+    const replay = await call(`/magic-link/verify${search}`, { method: "GET", headers: {} });
     expect(replay.status).toBe(302);
     expect(replay.headers.get("location")).toContain("error=INVALID_TOKEN");
   });
 
+  it("spends the token when a mail scanner's GET reaches the verify handler before the click", async () => {
+    await requestLink("preview@northline.xyz");
+    const search = lastVerifySearch();
+
+    const preview = await call(`/magic-link/verify${search}`, {
+      method: "GET",
+      headers: { "sec-fetch-site": "none", "sec-fetch-mode": "no-cors", "sec-fetch-dest": "empty" },
+    });
+    expect(preview.status).toBe(302);
+
+    const click = await call(`/magic-link/verify${search}`, { method: "GET", headers: {} });
+    expect(click.status).toBe(302);
+    expect(click.headers.get("location")).toContain("error=INVALID_TOKEN");
+    expect(click.headers.getSetCookie().join("; ")).not.toContain(`${COOKIE_PREFIX}.session_token`);
+  });
+
+
+
   it("hands the middleware the cookie it expects", async () => {
     await requestLink("cookie@northline.xyz");
-    const verified = await call(`/magic-link/verify${lastLink().search}`, { method: "GET", headers: {} });
+    const verified = await call(`/magic-link/verify${lastVerifySearch()}`, { method: "GET", headers: {} });
     const cookie = verified.headers
       .getSetCookie()
       .map((value) => value.split(";")[0])
@@ -164,7 +193,8 @@ describe("console auth on the generated schema", () => {
       url: "https://console.test/api/auth/magic-link/verify?token=abc",
     });
     expect(message.to).toBe("tobi@northline.xyz");
-    expect(message.text).toContain("https://console.test/api/auth/magic-link/verify?token=abc");
+    expect(message.text).toContain("https://console.test/sign-in/continue#token=abc");
+    expect(message.text).not.toContain("/api/auth/magic-link/verify");
     expect(message.html).toContain("Sign in to Prior");
   });
 

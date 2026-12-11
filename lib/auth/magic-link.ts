@@ -75,6 +75,16 @@ export const AUTH_COPY: Record<
   },
 };
 
+/**
+ * What the sign-in page says when the verify step sends the person back. Only a known code is
+ * turned into a sentence: the description Better Auth appends is not shown, because it can carry
+ * the token.
+ */
+export function signInNotice(error: string | string[] | undefined): string | null {
+  if ((Array.isArray(error) ? error[0] : error) !== "INVALID_TOKEN") return null;
+  return "That sign-in link was already used, or it has expired. Ask for a new one.";
+}
+
 /** Messages Better Auth sends back are developer copy; these are the ones a person should read. */
 export function plainAuthError(message: string | undefined, status?: number): string {
   if (status === 429 || /too many/i.test(message ?? "")) return "Too many links asked for. Wait a minute, then try again.";

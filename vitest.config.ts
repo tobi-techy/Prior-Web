@@ -16,7 +16,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["tests/unit/**/*.test.ts"],
+    include: ["tests/unit/**/*.test.ts", "tests/unit/**/*.test.tsx"],
     env: { TZ: "UTC" },
     // Tests re-import the module graph (vi.resetModules); on a slow disk that alone can pass 5 s.
     testTimeout: 20_000,
