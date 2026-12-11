@@ -4,6 +4,7 @@
  * token to a log line.
  */
 import { Resend } from "resend";
+import { signInLink } from "./continue-link";
 
 export interface EmailMessage {
   to: string;
@@ -22,14 +23,15 @@ export interface MagicLinkEmail {
 }
 
 export function magicLinkEmail({ to, url }: MagicLinkEmail): EmailMessage {
+  const link = signInLink(url);
   return {
     to,
     subject: "Sign in to Prior",
-    text: `Follow this link to sign in to Prior. It works once and expires in 10 minutes.\n\n${url}\n\nIf you did not ask for it, ignore this message.`,
+    text: `Follow this link to sign in to Prior. It works once and expires in 10 minutes.\n\n${link}\n\nIf you did not ask for it, ignore this message.`,
     html: [
       '<div style="font-family:ui-sans-serif,system-ui,sans-serif;font-size:15px;line-height:1.6;color:#111">',
       "<p>Follow this link to sign in to Prior. It works once and expires in 10 minutes.</p>",
-      `<p><a href="${escapeHtml(url)}" style="display:inline-block;padding:10px 16px;background:#111;color:#fff;border-radius:8px;text-decoration:none">Sign in to Prior</a></p>`,
+      `<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 16px;background:#111;color:#fff;border-radius:8px;text-decoration:none">Sign in to Prior</a></p>`,
       '<p style="color:#666;font-size:13px">If you did not ask for it, ignore this message.</p>',
       "</div>",
     ].join(""),

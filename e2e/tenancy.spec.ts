@@ -9,7 +9,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
  * PRIOR_BOOTSTRAP_SERVICE_KEY, a Postgres the console can reach, and a magic-link transport that
  * appends one JSON line {"to": "a@b.com", "url": "https://…/api/auth/magic-link/verify?…"} per mail
  * to E2E_MAILBOX (the console's EMAIL_TRANSPORT=file sender writes one object per line, with the
- * link in `text`). PRIOR_TEST_MULTI=1 is the switch: without it the file skips before reading anything,
+ * link in `text`; the token rides in the fragment, so a fetch of the URL spends nothing). PRIOR_TEST_MULTI=1 is the switch: without it the file skips before reading anything,
  * so the single-mode run never depends on multi-tenant infrastructure.
  */
 const ENABLED = process.env.PRIOR_TEST_MULTI === "1";
