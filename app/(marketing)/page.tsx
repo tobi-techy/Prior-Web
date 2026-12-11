@@ -9,6 +9,7 @@ import { HowItWorks } from "@/components/marketing/how-it-works";
 import { LogoSprite } from "@/components/marketing/logo-sprite";
 import { Playbooks } from "@/components/marketing/playbooks";
 import { Problem } from "@/components/marketing/problem";
+import { CardMotion } from "@/components/marketing/card-motion";
 import { Reveal } from "@/components/marketing/reveal";
 
 /** The one public page, so it is the only one that claims a canonical URL. */
@@ -61,6 +62,7 @@ export default async function LandingPage() {
       </main>
       <Footer />
       <Reveal />
+      <CardMotion />
       <script
         type="application/ld+json"
         nonce={nonce}

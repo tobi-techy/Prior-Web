@@ -681,3 +681,26 @@ html.mk-theming *, html.mk-theming *::before, html.mk-theming *::after {
 /* Tailwind preflight makes svg and img block-level; the landing relies on inline icons. */
 .mk-root .mk-lg, .mk-root .mk-logo svg { display: inline-block; }
 .mk-root ul, .mk-root ol { list-style: none; }
+
+/* component motion (components/marketing/card-motion.tsx): hero console and section UI demos only */
+.mk-root { --cm-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+.mk-cm .mk-cm-comp {
+  opacity: 0;
+  transform: translateY(18px) scale(0.985);
+  transition: opacity 600ms var(--cm-ease), transform 600ms var(--cm-ease), translate 150ms ease;
+  transition-delay: calc(var(--cm-i, 0) * 80ms), calc(var(--cm-i, 0) * 80ms), 0ms;
+}
+.mk-cm .mk-cm-comp.cm-in { opacity: 1; transform: none; }
+.mk-cm .mk-cm-part {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 400ms var(--cm-ease), transform 400ms var(--cm-ease);
+  transition-delay: calc(var(--cm-i, 0) * 80ms + 240ms + var(--cm-j, 0) * 45ms);
+}
+.mk-cm .cm-in .mk-cm-part { opacity: 1; transform: none; }
+@media (hover: hover) {
+  .mk-cm .mk-photo:hover > .mk-cm-comp.cm-in, .mk-cm .mk-term.cm-in:hover { translate: 0 -2px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-cm .mk-cm-comp, .mk-cm .mk-cm-part { opacity: 1; transform: none; transition: none; }
+}
