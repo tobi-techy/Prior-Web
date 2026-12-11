@@ -82,6 +82,7 @@ async function signUp(page: Page, email: string, agentName: string) {
   });
   expect(asked.ok(), `magic-link request for ${email}`).toBeTruthy();
   await page.goto(await linkFor(email));
+  await page.getByRole("link", { name: "Continue" }).click();
   await expect(page).toHaveURL(/\/onboarding(?!\/ready)/, { timeout: 15_000 });
   await page.getByLabel("Name your agent").fill(agentName);
   await page.getByRole("button", { name: "Create agent and key" }).click();

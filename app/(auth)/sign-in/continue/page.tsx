@@ -8,15 +8,24 @@ export const metadata: Metadata = { title: "Sign in", robots: { index: false, fo
 
 /**
  * The email link lands here. The token is in the fragment, so fetching this URL spends nothing.
- * A browser visit has the fragment and continues to the verify GET from there.
+ * The page waits for the person to press Continue before it follows the verify GET. Without a
+ * script that button never appears, so the page says so instead of sitting on a spinner.
  */
 export default function Page() {
   if (!isMultiAuth()) redirect("/console/overview");
   return (
     <AuthShell>
-      <p className="au-sub" role="status">
-        Signing you in…
-      </p>
+      <noscript>
+        <div className="au-form">
+          <div className="au-form__head">
+            <h1 className="au-title">Sign in needs scripts</h1>
+            <p className="au-sub">
+              This page cannot finish signing you in while scripts are off. Turn them on and open the link again, or ask
+              for a new one.
+            </p>
+          </div>
+        </div>
+      </noscript>
       <ContinueSignIn />
     </AuthShell>
   );

@@ -49,7 +49,21 @@ export function continueLink(hash: string): ContinueLink | null {
   return link;
 }
 
-/** The verify URL a person's click navigates to. Only the keys Better Auth reads are copied. */
+/**
+ * What the continue page shows after it has read the fragment. Opening the page never navigates:
+ * a mail preview that runs the page's script must not spend the token, so the verify URL is only
+ * handed back when the person activates Continue.
+ */
+export type ContinueView =
+  | { phase: "ready"; href: string }
+  | { phase: "incomplete" };
+
+export function continueView(hash: string): ContinueView {
+  const link = continueLink(hash);
+  return link ? { phase: "ready", href: verifyHref(link) } : { phase: "incomplete" };
+}
+
+/** The verify URL a person's click navigates to. Opening the page does not call this. */
 export function verifyHref(link: ContinueLink): string {
   const params = new URLSearchParams();
   for (const key of KEPT) {
