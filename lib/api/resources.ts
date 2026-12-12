@@ -148,6 +148,11 @@ export async function fetchKey(k: string, get: Transport): Promise<Fetched<unkno
         return allPages(get, "/v1/subjects", asOfParam(a), parseSubjectPage);
       case "eval":
         try {
+          return parseEval(await get(`/v1/evals/published${qs(asOfParam(a))}`));
+        } catch (e) {
+          if (!(e instanceof PriorApiError) || e.status !== 404) throw e;
+        }
+        try {
           return parseEval(await get(`/v1/evals/latest${qs(asOfParam(a))}`));
         } catch (e) {
           if (e instanceof PriorApiError && e.status === 404) return null;

@@ -72,6 +72,8 @@ export const OutcomeSchema = z.union([
     pnl_usd: nnum,
     pnl_pct: nnum,
     price_path: z.record(z.string(), num),
+    /** Prediction cases carry the Brier score of the probability the case stated. */
+    brier: nnum.optional(),
     counterfactual_pnl_usd: nnum,
     known_at: ts,
     status: z.enum(["open", "partially_settled", "settled", "superseded"]),
@@ -98,6 +100,31 @@ export const ExecutionSchema = z
     explorer_url: z.string().nullable().optional(),
   })
   .passthrough();
+const AuditRuleSchema = z.object({
+  kind: z.enum(["rule", "playbook"]),
+  id: z.string(),
+  handle: z.string().nullable().optional(),
+  known_at: ts,
+  text: z.string().nullable().optional(),
+});
+
+/** The lookahead audit, as POST /cases/{id}/replay returns it and as GET /cases/{id} stores it. */
+export const ReplayAuditBodySchema = z.object({
+  case_id: z.string(),
+  cutoff: ts,
+  replay_match: z.boolean(),
+  objects_touched: num,
+  objects: z.array(z.object({ type: z.string(), id: z.string(), known_at: ts })),
+  max_known_at: ts.nullable(),
+  violations: z.array(z.object({ detail: z.string() })),
+  excluded_as_future: z.record(z.string(), num),
+  passed: z.boolean(),
+  trace_id: z.string(),
+  visible: z.array(AuditRuleSchema).optional(),
+  excluded: z.array(AuditRuleSchema).optional(),
+  notes: z.array(z.string()).optional(),
+});
+
 export const CaseSchema = z.object({
   id: z.string(),
   agent_id: z.string(),
@@ -120,6 +147,13 @@ export const CaseSchema = z.object({
   warnings: z.array(z.string()),
   trace_id: z.string().nullable(),
   outcome: OutcomeSchema.nullable(),
+  /** Stored replay summary. Pending until the worker has audited the case. */
+  audit: z.object({ state: z.enum(["pending", "passed", "failed"]), passed: z.boolean().nullable(), violations: nnum }).optional(),
+  /**
+   * The stored lookahead audit. Absent until one has been recorded. The console reads this and
+   * does not recompute the gate.
+   */
+  replay: ReplayAuditBodySchema.nullable().optional(),
 });
 export const CasePageSchema = pageOf(CaseSchema);
 export const CheckBackPageSchema = pageOf(CheckBackSchema);
@@ -171,6 +205,10 @@ export const CheckBackJoinedSchema = z.object({
   known_at: ts,
   attempts: num,
   error: z.string().nullable(),
+  /** The price source the last read used, when the API names one. */
+  source: z.string().nullable().optional(),
+  /** When the last reading scheduled its next retry, when it scheduled one. */
+  next_retry_at: ts.nullable().optional(),
   case: z.object({
     action: z.string(),
     kind: z.enum(["spot", "prediction", "perp"]),
@@ -297,19 +335,25 @@ export const SubjectSchema = z.object({
 });
 export const SubjectPageSchema = pageOf(SubjectSchema);
 
-/* /evals/latest */
+/* /evals/latest and /evals/published */
 const armMetrics = z.record(z.string(), z.number().nullable());
+const evalArm = z.object({ name: z.string(), metrics: armMetrics });
 export const EvalSchema = z.object({
   id: z.string(),
   dataset: z.string().nullable(),
   mode: z.string().nullable(),
-  arms: z.array(z.object({ name: z.string(), metrics: armMetrics })),
-  holdout: z.record(z.string(), armMetrics),
+  arms: z.array(evalArm),
+  // A walk-forward run keys the held-out slice by arm name. The published comparison sends the same arm rows.
+  holdout: z.union([z.record(z.string(), armMetrics), z.array(evalArm)]),
   deltas: z.record(z.string(), z.record(z.string(), z.number().nullable())),
   disagreements: z.array(z.string()),
   known_at: ts,
-  trace_id: z.string().nullable(),
+  trace_id: z.string().nullable().optional(),
   synthetic: z.boolean(),
+  attribution: z.string().optional(),
+  benchmark: z.string().optional(),
+  note: z.string().optional(),
+  separates_arms: z.boolean().optional(),
 });
 
 /* /keys. kind and expires_at are v8: session and service keys are filtered out of the list, but a
@@ -342,7 +386,7 @@ export const UsagePageSchema = pageOf(UsageRowSchema);
 export const UsageSummarySchema = z.object({
   period: z.object({ start: ts, end: ts }),
   plan: z.object({ id: z.string(), name: z.string(), cases_per_month: nnum.optional(), calls_per_day: nnum.optional() }).passthrough().nullable(),
-  used: z.object({ cases: num, calls_today: num, errors_today: num }),
+  used: z.object({ cases: num, recalls: num.optional(), active_rules: num.optional(), calls_today: num, errors_today: num }),
   resets_at: ts,
 });
 
@@ -370,19 +414,8 @@ export const RecallSchema = z.object({
   degraded: z.boolean(),
 });
 
-/* POST /cases/{id}/replay */
-export const ReplaySchema = z.object({
-  case_id: z.string(),
-  cutoff: ts,
-  replay_match: z.boolean(),
-  objects_touched: num,
-  objects: z.array(z.object({ type: z.string(), id: z.string(), known_at: ts })),
-  max_known_at: ts.nullable(),
-  violations: z.array(z.object({ detail: z.string() })),
-  excluded_as_future: z.record(z.string(), num),
-  passed: z.boolean(),
-  trace_id: z.string(),
-});
+/* POST /cases/{id}/replay. The body schema is declared above CaseSchema, which stores the same object. */
+export const ReplaySchema = ReplayAuditBodySchema;
 
 /* GET /cases/{id}/similar: settled neighbours of one case, nearest first. */
 export const SimilarRowSchema = z.object({

@@ -65,7 +65,7 @@ describe("cases", () => {
   });
 
   it("builds the case slide-over with replay and recalled rules", () => {
-    const d = mapCaseDetail(cases[0]!, parseReplay(fixture("replay")), index, null, null);
+    const d = mapCaseDetail({ ...cases[0]!, replay: parseReplay(fixture("replay")) }, index, null, null);
     expect(d.id).toBe(cases[0]!.id);
     expect(d.title).toMatch(/^Bought \$ACT on .* WAT\. [+−-]?\d/);
     expect(d.inputs.length).toBeGreaterThan(0);
@@ -76,13 +76,33 @@ describe("cases", () => {
   });
 
   it("names an audit that never ran instead of calling it failed", () => {
-    const ran = mapCaseDetail(cases[0]!, parseReplay(fixture("replay")), index, null, null);
-    const unrun = mapCaseDetail(cases[0]!, null, index, null, null);
+    const stored = parseReplay(fixture("replay"));
+    const ran = mapCaseDetail({ ...cases[0]!, replay: stored }, index, null, null);
+    const unrun = mapCaseDetail(cases[0]!, index, null, null);
 
     expect(ran.audit.state).toBe(ran.audit.passed ? "passed" : "failed");
-    // A read-only console never asks for the replay, so nothing ran and nothing failed.
+    expect(ran.audit.cutoff).toBe(stored.cutoff);
+    expect(ran.audit.line).toMatch(/visible_at/);
+    // A second argument is not the audit. The panel reads the field the case read stored.
     expect(unrun.audit.state).toBe("not_run");
     expect(unrun.audit.passed).toBe(false);
+    expect(unrun.audit.visible).toEqual([]);
+    expect(unrun.audit.excluded).toEqual([]);
+  });
+
+  it("puts a rule known after the cutoff under excluded, not visible", () => {
+    const stored = parseReplay({
+      ...(fixture("replay") as Record<string, unknown>),
+      passed: false,
+      visible: [{ kind: "rule", id: "rv_now", handle: "R-now", known_at: "2026-10-25T00:00:00Z", text: "Known in time." }],
+      excluded: [{ kind: "rule", id: "rv_later", handle: "R-later", known_at: "2026-10-29T00:00:00Z", text: "Known later." }],
+    });
+    const d = mapCaseDetail({ ...cases[0]!, replay: stored }, index, null, null);
+
+    expect(d.audit.state).toBe("failed");
+    expect(d.audit.visible.map((rule) => rule.id)).toEqual(["rv_now"]);
+    expect(d.audit.excluded.map((rule) => rule.id)).toEqual(["rv_later"]);
+    expect(d.audit.line).toBe("visible_at hid 1 rule known after the cutoff.");
   });
 
   it("reads the neighbours and the recall trace off the detail sub-routes", () => {
@@ -94,7 +114,7 @@ describe("cases", () => {
         { at: "2026-12-05T09:50:35.033624Z", step: "recall", ms: 3.1, detail: "0 rules, 5 neighbours" },
       ],
     };
-    const d = mapCaseDetail(cases[0]!, null, index, similar, trace);
+    const d = mapCaseDetail(cases[0]!, index, similar, trace);
     expect(d.nearest.length).toBe(similar.items.length);
     expect(d.similarCases).toBe(similar.items.length);
     expect(d.nearest[0]!.caseId).toBe(similar.items[0]!.case_id);
@@ -108,7 +128,7 @@ describe("cases", () => {
   });
 
   it("names a neighbour that has not settled instead of inventing an outcome", () => {
-    const d = mapCaseDetail(cases[0]!, null, index, parseSimilarPage({
+    const d = mapCaseDetail(cases[0]!, index, parseSimilarPage({
       items: [{ case_id: "case_x", symbol: "$BONK", similarity: 0.91, action: "buy", label: null, excess_return_pct: null, settled_at: null }],
       next_cursor: null,
     }), null);
@@ -249,6 +269,33 @@ describe("overview, evals, keys, usage, health, subjects", () => {
     expect(m.arms.map((a) => a.name)).toEqual(e.arms.map((a) => a.name));
     expect(m.arms.find((a) => a.name === "prior")?.label).toBe("Prior");
     expect(m.holdout).toHaveLength(Object.keys(e.holdout).length);
+    expect(m.arms[0]!.rugsAvoided).toBeNull();
+  });
+
+  it("a published comparison keeps a zero instead of a blank", () => {
+    const e = parseEval({
+      id: "published_ag_replay_spot",
+      dataset: "ag_replay_spot",
+      mode: "walk_forward",
+      known_at: "2026-12-05T09:50:23Z",
+      attribution: "Data by Coingecko API",
+      benchmark: "SOL",
+      separates_arms: false,
+      note: "This set does not separate the arms.",
+      arms: [{ name: "prior", metrics: { cases: 506, mean_excess_when_proceed: 0.083, rugs_avoided: 0, scams_avoided: 0, runners_missed: 0, prior_minus_no_memory_pct: 0.004, ci_low: 0, ci_high: 0.012 } }],
+      holdout: [{ name: "prior", metrics: { cases: 101, mean_excess_when_proceed: 0.0789, rugs_avoided: 0, scams_avoided: 0, runners_missed: 0, prior_minus_no_memory_pct: 0, ci_low: 0, ci_high: 0 } }],
+      deltas: { "prior - no_memory": { mean_excess_pct: 0.004, ci_low: 0, ci_high: 0.012 } },
+      disagreements: [],
+      synthetic: false,
+    });
+    const m = mapEval(e);
+    expect(m.arms.map((a) => a.name)).toEqual(["prior"]);
+    expect(m.holdout[0]!.rugsAvoided).toBe(0);
+    expect(m.holdout[0]!.runnersMissed).toBe(0);
+    expect(m.holdout[0]!.liftPct).toBe(0);
+    expect(m.separatesArms).toBe(false);
+    expect(m.benchmark).toBe("SOL");
+    expect(m.note).toMatch(/does not separate/);
   });
 
   it("keys never carry a token and take last used from usage", () => {

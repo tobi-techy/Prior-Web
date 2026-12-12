@@ -2,7 +2,7 @@ import type { CheckBack, CheckBackOutcome } from "@/lib/types";
 
 /** Sample check-backs for Launch scout. "Now" is Thu 3 Dec 2026, 11:26 WAT. */
 
-type Base = Omit<CheckBack, "dev" | "tokenMovePct" | "solMovePct" | "excessPct"> & { cutoff: string; evidence: string[] };
+type Base = Omit<CheckBack, "dev" | "tokenMovePct" | "solMovePct" | "excessPct" | "attempts" | "lastError" | "nextRetryAt" | "source"> & { cutoff: string; evidence: string[] };
 
 const pct = (a: number | null, b: number | null) => (a == null || b == null || a === 0 ? null : Math.round(((b - a) / a) * 1000) / 10);
 const label: Record<CheckBackOutcome, string> = { saved: "dump_avoided", missed: "runner_missed", correct_take: "win", bad_take: "loss" };
@@ -16,6 +16,10 @@ function cb(b: Base): CheckBack {
   const decision = b.decision === "Skip" ? "skip" : b.decision === "Buy" ? "buy" : "buy_reduced";
   return {
     ...rest,
+    attempts: 1,
+    lastError: null,
+    nextRetryAt: null,
+    source: "coingecko_onchain",
     tokenMovePct,
     solMovePct,
     excessPct,

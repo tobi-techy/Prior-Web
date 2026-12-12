@@ -52,13 +52,12 @@ const VERB: Partial<Record<Case["decision"], string>> = { Buy: "Bought", Skip: "
 const FACT_ORDER = ["market_cap_usd", "volume_usd", "price_usd", "return_1h_pct", "return_24h_pct", "return_7d_pct", "history_points_7d", "sol_price_usd", "sol_return_24h_pct"];
 
 /**
- * The case slide-over from GET /v1/cases/{id} and POST /v1/cases/{id}/replay.
+ * The case slide-over from GET /v1/cases/{id}. The replay audit is the stored `replay` field.
  * Fields the API does not provide yet (similar cases, the original recall trace) come back empty;
  * the panel says so instead of showing sample values.
  */
 export function mapCaseDetail(
   c: ApiCase,
-  replay: ApiReplay | null,
   rules: RuleIndex,
   similar: ApiSimilarPage | null,
   trace: ApiTrace | null,
@@ -116,8 +115,25 @@ export function mapCaseDetail(
   const lo = Math.min(...times);
   const hi = Math.max(...times);
   const at = (t: number) => (hi === lo ? 50 : 6 + ((t - lo) / (hi - lo)) * 88);
-  const cutoffMs = replay ? Date.parse(replay.cutoff) : Date.parse(c.decided_at);
-  const hidden = replay ? Object.entries(replay.excluded_as_future).filter(([, n]) => n > 0) : [];
+  const stored = c.replay ?? null;
+  const cutoffMs = stored ? Date.parse(stored.cutoff) : Date.parse(c.decided_at);
+  const hidden = stored ? Object.entries(stored.excluded_as_future).filter(([, n]) => n > 0) : [];
+  const rulesOf = (rows: NonNullable<ApiReplay["visible"]> | undefined) =>
+    (rows ?? []).map((rule) => ({
+      kind: rule.kind,
+      id: rule.id,
+      handle: rule.handle,
+      knownAt: rule.known_at,
+      text: rule.text,
+    }));
+  const excludedRules = rulesOf(stored?.excluded);
+  const filterLine = !stored
+    ? "Replay has not run for this case."
+    : excludedRules.length
+      ? `visible_at hid ${excludedRules.length} ${excludedRules.length === 1 ? "rule" : "rules"} known after the cutoff.`
+      : hidden.length
+        ? `visible_at hid ${hidden.map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ")} known after the cutoff.`
+        : "visible_at hid nothing. Nothing was known after the cutoff.";
 
   return {
     id: c.id,
@@ -134,11 +150,14 @@ export function mapCaseDetail(
     inputs,
     nearest,
     audit: {
-      state: replay ? (replay.passed ? "passed" : "failed") : "not_run",
-      passed: replay?.passed ?? false,
-      line: replay
-        ? `Read ${replay.objects_touched} object${replay.objects_touched === 1 ? "" : "s"} known by the cutoff. ${hidden.length ? `Hidden as future: ${hidden.map(([k, n]) => `${n} ${k.replace(/_/g, " ")}`).join(", ")}.` : "Nothing later existed."}`
-        : "Replay has not run for this case.",
+      state: stored ? (stored.passed ? "passed" : "failed") : "not_run",
+      passed: stored?.passed ?? false,
+      line: filterLine,
+      cutoff: stored?.cutoff,
+      maxKnownAt: stored?.max_known_at,
+      objectsTouched: stored?.objects_touched,
+      visible: rulesOf(stored?.visible),
+      excluded: excludedRules,
     },
     trace: trace?.steps ?? [],
     snapshot: [
@@ -146,6 +165,18 @@ export function mapCaseDetail(
       { label: "Instrument", value: `${c.instrument.symbol} · ${c.instrument.venue ?? c.instrument.chain}` },
       { label: "Kind", value: c.kind },
       ...(c.size ? [{ label: "Size", value: `${c.size.quote_amount} ${c.size.quote_ccy}` }] : []),
+      ...(typeof facts.price_usd === "number"
+        ? [
+            {
+              label: "Price (CoinGecko)",
+              value: `${money(facts.price_usd)}${typeof facts.price_usd_at === "string" ? ` · ${watLong(facts.price_usd_at)}` : ""}`,
+            },
+          ]
+        : []),
+      ...(typeof facts.price_usd_source === "string" ? [{ label: "Price source", value: facts.price_usd_source }] : []),
+      ...(Array.isArray(facts.regime_tags) && facts.regime_tags.length
+        ? [{ label: "Regime", value: (facts.regime_tags as string[]).join(", ") }]
+        : []),
     ],
     recalled: recalledRules.map((r) => ({ id: rules.byVersion.get(r.id)?.handle ?? r.id, text: rules.byVersion.get(r.id)?.text ?? "Rule version no longer listed", result: r.matched ? "Matched" : "Did not fire" })),
     similarCases: nearest.length,
@@ -156,6 +187,7 @@ export function mapCaseDetail(
           { label: "SOL over the same window", value: signedPct(benchmarkReturnOf(o), 2) },
           { label: "Decision edge", value: signedPct(excessReturnOf(o), 2), tone: (excessReturnOf(o) ?? 0) < 0 ? "down" : "up" },
           { label: "P&L", value: money(row.pnlUsd, { sign: true }) },
+          ...(typeof o.brier === "number" ? [{ label: "Brier", value: o.brier.toFixed(3) }] : []),
           { label: "Settled", value: `${watDayTime(o.settled_at)}${settledBy ? ` · ${settledBy}` : ""}` },
         ]
       : [{ label: "Outcome", value: "Checking back" }],
@@ -165,14 +197,14 @@ export function mapCaseDetail(
         ? { reason: c.warnings.join(" "), primary: "Open in Check-backs", secondary: "Keep" }
         : undefined,
     replay: {
-      headline: replay ? (replay.replay_match ? "Replaying at the cutoff gives the same recall." : "Replaying at the cutoff gives a different recall.") : "",
+      headline: stored ? (stored.replay_match ? "Replaying at the cutoff gives the same recall." : "Replaying at the cutoff gives a different recall.") : "",
       cutoffPct: at(cutoffMs),
       ticks: ticks.map((t, i) => ({ at: at(times[i]!), label: t.label })),
-      facts: replay
+      facts: stored
         ? [
-            { label: "cutoff", value: watLong(replay.cutoff) },
-            { label: "max known_at", value: replay.max_known_at ? watLong(replay.max_known_at) : "—" },
-            { label: "objects read", value: String(replay.objects_touched) },
+            { label: "cutoff", value: watLong(stored.cutoff) },
+            { label: "max known_at", value: stored.max_known_at ? watLong(stored.max_known_at) : "—" },
+            { label: "objects read", value: String(stored.objects_touched) },
             ...hidden.map(([k, n]) => ({ label: `hidden ${k.replace(/_/g, " ")}`, value: String(n) })),
           ]
         : [],

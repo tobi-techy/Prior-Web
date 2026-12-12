@@ -23,7 +23,7 @@ import { mapSubject } from "@/lib/api/map/subjects";
 import { mapWhoAmI } from "@/lib/api/map/whoami";
 import { mapPriceSources } from "@/lib/api/map/adapters";
 import { mapEvalRun, mapUsageSummary } from "@/lib/api/map/usage";
-import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type OverviewRaw, type ReplayRaw, type RulesRaw, type SimilarRaw, type TraceRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched, type AdaptersRaw, type EvalRunsRaw, type UsageSummaryRaw } from "@/lib/api/resources";
+import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type OverviewRaw, type RulesRaw, type SimilarRaw, type TraceRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched, type AdaptersRaw, type EvalRunsRaw, type UsageSummaryRaw } from "@/lib/api/resources";
 import { AGENTS } from "@/lib/data/agents";
 import { CASES, caseDetailFor } from "@/lib/data/cases";
 import { CHECKBACKS } from "@/lib/data/checkbacks";
@@ -305,11 +305,10 @@ export function useSetupProgress(): SetupProgress {
 
 /* ---------- slide-over panels ---------- */
 
-/** Case panel: the case and its replay in parallel, plus the rule lineages to name recalled versions. */
+/** Case panel: the case carries its stored replay. Opening it does not recompute the audit. */
 export function useCaseDetail(id: string | null): Resource<CaseDetail> & { order: string[] } {
   const asOf = useAsOfIso();
   const c = useLive<ApiCase>(isLive && id ? key.case(id, asOf) : null);
-  const replay = useLive<ReplayRaw>(isLive && id ? key.replay(id) : null, { dedupingInterval: 60_000 });
   const similar = useLive<SimilarRaw>(isLive && id ? key.caseSimilar(id, asOf) : null);
   const trace = useLive<TraceRaw>(isLive && id ? key.caseTrace(id) : null);
   const rules = useRawRules(!!id);
@@ -324,12 +323,11 @@ export function useCaseDetail(id: string | null): Resource<CaseDetail> & { order
     if (!c.data) return undefined;
     return mapCaseDetail(
       c.data.data,
-      replay.data?.data ?? null,
       ruleIndex(rules.data?.data ?? []),
       similar.data?.data ?? null,
       trace.data?.data ?? null,
     );
-  }, [id, c.data, replay.data, rules.data, similar.data, trace.data]);
+  }, [id, c.data, rules.data, similar.data, trace.data]);
   if (!isLive) return { data, isSample: true, loading: false, error: null, order };
   return { data, isSample: false, loading: c.isLoading, error: errorText(c.error), order };
 }

@@ -16,6 +16,8 @@ export function mapUsageSummary(s: ApiUsageSummary): UsageSummary {
     planName: s.plan?.name ?? null,
     casesUsed: s.used.cases,
     casesLimit: s.plan?.cases_per_month ?? null,
+    recalls: s.used.recalls ?? 0,
+    activeRules: s.used.active_rules ?? 0,
     callsToday: s.used.calls_today,
     callsLimit: s.plan?.calls_per_day ?? null,
     errorsToday: s.used.errors_today,
