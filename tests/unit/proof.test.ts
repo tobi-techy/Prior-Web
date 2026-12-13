@@ -72,10 +72,10 @@ describe("signature display", () => {
     const c = parseCase(raw({ status: "partial", tx_sig: SIG, filled_pct: 62.5, slippage_pct: 1.2, fees_usd: 0.01, fills: [] }));
     const row = mapCase(c);
     expect(row.proof).toMatchObject({ status: "partial", txSig: SIG, explorerUrl: `https://solscan.io/tx/${SIG}`, filledPct: 62.5 });
-    const detail = mapCaseDetail(c, null, ruleIndex([]), null, null);
+    const detail = mapCaseDetail(c, ruleIndex([]), null, null);
     expect(detail.proof?.txSig).toBe(SIG);
     expect(detail.snapshot.some((s) => s.label === "Execution")).toBe(false);
-    const paper = mapCaseDetail(parseCase(raw(null)), null, ruleIndex([]), null, null);
+    const paper = mapCaseDetail(parseCase(raw(null)), ruleIndex([]), null, null);
     expect(paper.proof).toMatchObject({ status: "paper", txSig: null });
   });
 });

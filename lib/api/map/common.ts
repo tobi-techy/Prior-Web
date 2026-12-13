@@ -34,7 +34,7 @@ const OUTCOMES: Record<string, Outcome> = {
  * A case outcome, from a full case (excess return sits under `attribution`) or from a
  * /v1/cases?fields=summary row (excess return sits at the top level).
  */
-export type CaseOutcome = ApiCase["outcome"] | ApiCaseSummary["outcome"];
+export type CaseOutcome = ApiCase["outcome"] | ApiCaseSummary["outcome"] & { brier?: number };
 
 /** The settled outcome of a case, or null while it is still checking back. */
 export function settledOutcome(c: { outcome: CaseOutcome }) {

@@ -149,7 +149,7 @@ export const MOODENG_DETAIL: CaseDetail = {
     { caseId: "case_7d02f1", coin: "fartcoin", token: "FARTCOIN", similarity: 0.88, decision: "Buy", outcome: "Loss", excess: "−79%", settled: "3 Dec" },
     { caseId: "case_2a91c4", coin: "goat", token: "GOAT", similarity: 0.83, decision: "Buy", outcome: "Win", excess: "+38%", settled: "3 Dec" },
   ],
-  audit: { state: "passed", passed: true, line: "Nothing from after 11:31:04 WAT was used. 58 memory objects checked, 0 from the future." },
+  audit: { state: "passed", passed: true, line: "Nothing from after 11:31:04 WAT was used. 58 memory objects checked, 0 from the future.", visible: [], excluded: [] },
   trace: [
     { at: "11:31:01.204", step: "prior_check received", ms: 0, detail: "token=$MOODENG side=buy size_usd=50 subject=wallet_7xk" },
     { at: "11:31:01.231", step: "snapshot.load", ms: 27, detail: "holders=1204 top10=0.31 pool_usd=84000 age_min=14" },
@@ -277,7 +277,7 @@ export function caseDetailFor(c: Case): CaseDetail {
     },
     inputs,
     nearest,
-    audit: { state: "passed", passed: true, line: `Nothing from after ${c.seenAt} WAT on ${day} Dec was used. ${40 + (c.id.charCodeAt(7) % 30)} memory objects checked, 0 from the future.` },
+    audit: { state: "passed", passed: true, line: `Nothing from after ${c.seenAt} WAT on ${day} Dec was used. ${40 + (c.id.charCodeAt(7) % 30)} memory objects checked, 0 from the future.`, visible: [], excluded: [] },
     trace: traceFor(c, firedId),
     snapshot: [
       { label: "Holders", value: f.holders.toLocaleString("en-US") },

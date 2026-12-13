@@ -9,6 +9,7 @@ import { key as resourceKey } from "@/lib/api/resources";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { CodeBlock } from "@/components/ui/code-block";
 import { usd } from "@/lib/format";
+import { watLong } from "@/lib/time";
 import { copyText } from "@/components/ui/copy";
 import { CopyButton, CopyId } from "@/components/ui/copy-id";
 import { Icon } from "@/components/ui/icon";
@@ -161,7 +162,8 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
       ) : null}
       {t === "overview" ? (
         <>
-          <div className="rounded-[10px] border border-ln bg-soft px-3.5 py-3">
+          <AuditHero detail={detail} onOpenRule={onOpenRule} />
+          <div className="mt-[22px] rounded-[10px] border border-ln bg-soft px-3.5 py-3">
             <p className="lab mb-1.5">Why</p>
             <p className="text-[15px] leading-[22px] font-medium tracking-[-0.2px] text-ink">{detail.why.headline}</p>
             <p className="mt-1 text-tx">{detail.why.detail}</p>
@@ -320,32 +322,11 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
               </p>
             ) : (
               <>
-                <p className="mb-1 flex gap-2 font-medium text-ink">
-                  <Icon
-                    name={detail.audit.state === "passed" ? "check" : detail.audit.state === "failed" ? "warn" : "info"}
-                    className={`mt-0.5 ${detail.audit.state === "passed" ? "text-win" : detail.audit.state === "failed" ? "text-warn" : "text-sub"}`}
-                  />
-                  <span>
-                    <Term k="lookahead">Lookahead audit</Term> {detail.audit.state === "passed" ? "passed." : detail.audit.state === "failed" ? "failed." : "not run."} {detail.replay.headline}
-                  </span>
-                </p>
-                <p className="mb-3 text-sub">
-                  {detail.audit.state === "not_run" && !writes
-                    ? "This console is read-only, so it has not replayed this case. A replay records its result on the store, which a read-only console does not do."
-                    : detail.audit.line}
-                </p>
                 {dev ? (
-                <dl className="mb-3.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 font-mono text-xs leading-4">
-                  {detail.replay.facts.map((f) => (
-                    <div key={f.label} className="contents">
-                      <dt className="tracking-[0.04em] text-sub uppercase">{f.label}</dt>
-                      <dd className="text-right text-ink">
-                        {f.value}
-                        {f.note ? <small className="block text-sub">{f.note}</small> : null}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
+                  <div className="cli mb-2.5">
+                    <code>{detail.replay.command}</code>
+                    <CopyButton text={detail.replay.command} />
+                  </div>
                 ) : null}
                 <div className="mb-2.5 flex gap-2">
                   <button
@@ -356,19 +337,16 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                     onClick={() => {
                       setRerun(true);
                       setRunId((n) => n + 1);
-                      if (isLive) void mutate(resourceKey.replay(detail.id)).finally(() => setRerun(false));
+                      if (isLive)
+                        void mutate(resourceKey.replay(detail.id))
+                          .then(() => mutate((key) => typeof key === "string" && key.startsWith(`case|${detail.id}|`)))
+                          .finally(() => setRerun(false));
                       else setTimeout(() => setRerun(false), 600);
                     }}
                   >
                     Run replay again
                   </button>
                 </div>
-                {dev ? (
-                  <div className="cli">
-                    <code>{detail.replay.command}</code>
-                    <CopyButton text={detail.replay.command} />
-                  </div>
-                ) : null}
               </>
             )}
           </div>
@@ -429,6 +407,71 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
         </>
       ) : null}
     </SlideOver>
+  );
+}
+
+function RuleList({
+  label,
+  rules,
+  onOpenRule,
+}: {
+  label: string;
+  rules: CaseDetail["audit"]["visible"];
+  onOpenRule: (id: string) => void;
+}) {
+  return (
+    <div>
+      <p className="lab mb-1.5">
+        {label} <span className="font-mono normal-case tracking-normal">{rules.length}</span>
+      </p>
+      {!rules.length ? <p className="text-sub">None.</p> : null}
+      {rules.map((rule) => (
+        <div key={rule.id} className="flex min-h-[34px] items-center gap-2.5 border-b border-ln">
+          <button type="button" className="copyid font-mono" onClick={() => onOpenRule(rule.handle || rule.id)} aria-label={`Open ${rule.handle || rule.id}`}>
+            {rule.handle || rule.id}
+          </button>
+          <span className="min-w-0 flex-1 truncate text-ink">{rule.text || rule.kind}</span>
+          <span className="font-mono text-xs text-sub">{watLong(rule.knownAt)}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The stored replay audit. Green is a pass, red is a fail. The browser does not recompute it. */
+function AuditHero({ detail, onOpenRule }: { detail: CaseDetail; onOpenRule: (id: string) => void }) {
+  const state = detail.audit.state;
+  const passed = state === "passed";
+  const failed = state === "failed";
+  const tone = passed ? "text-win" : failed ? "text-loss" : "text-sub";
+  const word = passed ? "Passed" : failed ? "Failed" : "Not run";
+  return (
+    <section aria-label="Replay audit" className="rounded-[10px] border border-ln px-3.5 py-3">
+      <p className="lab mb-1.5">Replay audit</p>
+      <p className={`text-[15px] leading-[22px] font-medium tracking-[-0.2px] ${tone}`}>
+        {word}
+        {detail.audit.cutoff ? <span className="font-mono text-xs font-normal text-sub"> · cutoff {watLong(detail.audit.cutoff)}</span> : null}
+      </p>
+      <p className="mt-1 text-tx">{detail.audit.line}</p>
+      <dl className="mt-3 grid grid-cols-3 gap-3 max-[640px]:grid-cols-1">
+        <div>
+          <dt className="lab">Cutoff</dt>
+          <dd className="mt-1 font-mono text-xs text-ink">{detail.audit.cutoff ? watLong(detail.audit.cutoff) : "—"}</dd>
+        </div>
+        <div>
+          <dt className="lab">Objects touched</dt>
+          <dd className="mt-1 font-mono text-xs text-ink">{detail.audit.objectsTouched ?? "—"}</dd>
+        </div>
+        <div>
+          <dt className="lab">max known_at</dt>
+          <dd className="mt-1 font-mono text-xs text-ink">{detail.audit.maxKnownAt ? watLong(detail.audit.maxKnownAt) : "—"}</dd>
+        </div>
+      </dl>
+      <div className="mt-3 grid grid-cols-2 gap-6 max-[640px]:grid-cols-1">
+        <RuleList label="Visible at cutoff" rules={detail.audit.visible} onOpenRule={onOpenRule} />
+        <RuleList label="Excluded as future" rules={detail.audit.excluded} onOpenRule={onOpenRule} />
+      </div>
+    </section>
   );
 }
 

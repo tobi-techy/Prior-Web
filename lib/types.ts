@@ -77,7 +77,18 @@ export interface CaseDetail {
   why: { headline: string; detail: string };
   inputs: DecisionInput[];
   nearest: SimilarCase[];
-  audit: { state: "passed" | "failed" | "not_run"; passed: boolean; line: string };
+  audit: {
+    state: "passed" | "failed" | "not_run";
+    passed: boolean;
+    line: string;
+    cutoff?: string;
+    maxKnownAt?: string | null;
+    objectsTouched?: number;
+    /** Rules and playbooks visible_at(T) kept. */
+    visible: { kind: "rule" | "playbook"; id: string; handle?: string | null; knownAt: string; text?: string | null }[];
+    /** Rules and playbooks visible_at(T) excluded because they were known later. */
+    excluded: { kind: "rule" | "playbook"; id: string; handle?: string | null; knownAt: string; text?: string | null }[];
+  };
   trace: TraceStep[];
   snapshot: { label: string; value: string; venue?: string }[];
   recalled: { id: string; text: string; result: "Matched" | "Did not fire" }[];
@@ -219,6 +230,14 @@ export interface CheckBack {
   dueAt: string;
   subject: string;
   status: "Checking back" | "Overdue" | "Settled" | "Failed" | "Expired";
+  /** Reads already attempted against the horizon. */
+  attempts: number;
+  /** The last read's error, when it failed. */
+  lastError: string | null;
+  /** When the last reading scheduled its next retry, when it scheduled one. */
+  nextRetryAt: string | null;
+  /** The price source the last read used (for example `coingecko_onchain`), when the API names one. */
+  source: string | null;
   /** Token price at decision and at the check (from the API; null when it read none). */
   price: { decision: number | null; now: number | null; settle: number | null };
   /** SOL at decision and at the check. */
@@ -353,6 +372,16 @@ export interface EvalArm {
   totalExcessPct: number | null;
   lossesAvoidedPct: number | null;
   goodTradesMissed: number | null;
+  /** Rugs this arm skipped, from the published comparison. Null when the API did not send the count. */
+  rugsAvoided: number | null;
+  /** Scams this arm skipped. The frozen set has no scam label, so a published row is 0, not a blank. */
+  scamsAvoided: number | null;
+  /** Cases this arm skipped that settled as a runner missed. */
+  runnersMissed: number | null;
+  /** This arm's paired lift against no memory. Null on every arm but prior. */
+  liftPct: number | null;
+  ciLow: number | null;
+  ciHigh: number | null;
 }
 
 export interface EvalReport {
@@ -365,6 +394,12 @@ export interface EvalReport {
   deltas: { name: string; meanExcessPct: number | null; ciLow: number | null; ciHigh: number | null }[];
   disagreements: number;
   synthetic: boolean;
+  /** The harness's own benchmark name, when the published comparison sends one. */
+  benchmark: string | null;
+  /** Why this set does not separate the arms, in the API's words. */
+  note: string | null;
+  /** False when the interval includes zero. Absent on a walk-forward run that does not say. */
+  separatesArms: boolean | null;
 }
 
 /** Usage per key over the API's retained window (GET /v1/usage). */
@@ -407,6 +442,10 @@ export interface UsageSummary {
   planName: string | null;
   casesUsed: number;
   casesLimit: number | null;
+  /** Recalls that produced a case this month, from GET /v1/usage/summary. */
+  recalls: number;
+  /** Rule versions that are current and visible at the as-of cutoff. */
+  activeRules: number;
   callsToday: number;
   callsLimit: number | null;
   errorsToday: number;

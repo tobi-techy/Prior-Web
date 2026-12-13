@@ -12,6 +12,12 @@ const arm = (name: string, label: string, meanExcessPct: number | null, cases: n
   totalExcessPct: null,
   lossesAvoidedPct: null,
   goodTradesMissed: null,
+  rugsAvoided: null,
+  scamsAvoided: null,
+  runnersMissed: null,
+  liftPct: null,
+  ciLow: null,
+  ciHigh: null,
 });
 
 const report = (over: Partial<EvalReport> = {}): EvalReport => ({
@@ -24,6 +30,9 @@ const report = (over: Partial<EvalReport> = {}): EvalReport => ({
   deltas: [],
   disagreements: 0,
   synthetic: false,
+  benchmark: null,
+  note: null,
+  separatesArms: null,
   ...over,
 });
 

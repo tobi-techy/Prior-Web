@@ -33,19 +33,24 @@ export function Evals() {
 const pct = (v: number | null, d = 1) => (v == null ? "—" : `${v.toFixed(d)}%`);
 const num = (v: number | null) => (v == null ? "—" : v.toLocaleString("en-US"));
 
-/** Arms table: the same columns for the full run and the held-out slice. */
-function ArmTable({ arms }: { arms: EvalArm[] }) {
+const count = (v: number | null) => (v == null ? "—" : String(v));
+const interval = (arm: EvalArm) =>
+  arm.ciLow == null || arm.ciHigh == null ? "—" : `${signedPct(arm.ciLow, 2)} to ${signedPct(arm.ciHigh, 2)}`;
+
+/** The public comparison: excess, rugs and scams avoided, runners missed, and the bootstrap interval. */
+function ComparisonTable({ arms, benchmark }: { arms: EvalArm[]; benchmark: string | null }) {
+  const published = arms.some((a) => a.rugsAvoided != null || a.runnersMissed != null);
   return (
     <div className="overflow-x-auto">
       <table className="tb">
         <thead>
           <tr>
             <th>Arm</th>
-            <th className="n">Mean excess / trade</th>
-            <th className="n">Win rate</th>
-            <th className="n">Skips</th>
-            <th className="n">Losses avoided</th>
-            <th className="n">Good trades missed</th>
+            <th className="n">Excess vs {benchmark ?? "benchmark"}</th>
+            <th className="n">Scams/rugs avoided</th>
+            <th className="n">Runners missed</th>
+            <th className="n">prior − no memory</th>
+            <th className="n">95% interval</th>
             <th className="n">Cases</th>
           </tr>
         </thead>
@@ -54,10 +59,10 @@ function ArmTable({ arms }: { arms: EvalArm[] }) {
             <tr key={a.name} className={a.name === "prior" || a.label === "Prior" ? "[&_td]:bg-soft" : ""}>
               <td>{a.label === "Prior" ? <b className="font-medium text-ink">Prior</b> : a.label}</td>
               <td className="n">{signedPct(a.meanExcessPct, 2)}</td>
-              <td className="n">{pct(a.winRatePct)}</td>
-              <td className="n">{num(a.skips)}</td>
-              <td className="n">{pct(a.lossesAvoidedPct, 2)}</td>
-              <td className="n">{num(a.goodTradesMissed)}</td>
+              <td className="n">{published ? count((a.rugsAvoided ?? 0) + (a.scamsAvoided ?? 0)) : "—"}</td>
+              <td className="n">{published ? count(a.runnersMissed) : count(a.goodTradesMissed)}</td>
+              <td className="n">{a.name === "prior" ? signedPct(a.liftPct, 2) : ""}</td>
+              <td className="n">{a.name === "prior" ? interval(a) : ""}</td>
               <td className="n">{num(a.cases)}</td>
             </tr>
           ))}
@@ -190,29 +195,33 @@ function EvalsView({ report }: { report: EvalReport | null }) {
       ) : isLive ? (
         report ? (
           <div className="flex flex-col gap-4">
-            <p className="h">{verdict(report)}</p>
-            <section className="card overflow-hidden">
-              <div className="card-hd">
-                <span className="card-t">Every arm, walk-forward</span>
-                <span className="ml-auto text-xs text-sub">
-                  {report.dataset} · {report.mode.replace(/_/g, " ")} · run {watLong(report.knownAt)}
-                  {report.synthetic ? " · synthetic" : ""}
-                </span>
-              </div>
-              <ArmTable arms={report.arms} />
-            </section>
+            <p className="h">{report.note ?? verdict(report)}</p>
             {report.holdout.length ? (
               <section className="card overflow-hidden">
                 <div className="card-hd">
-                  <span className="card-t">Held-out cases only</span>
-                  <span className="ml-auto text-xs text-sub">cases no arm learned from</span>
+                  <span className="card-t">Held-out weeks</span>
+                  <span className="ml-auto text-xs text-sub">
+                    {report.dataset} · last 20% by decision time · {report.benchmark ? `excess vs ${report.benchmark}` : "excess vs benchmark"}
+                  </span>
                 </div>
-                <ArmTable arms={report.holdout} />
+                <ComparisonTable arms={report.holdout} benchmark={report.benchmark} />
               </section>
             ) : null}
-            <p className="text-xs text-sub">
-              {report.disagreements} cases where Prior and no memory decided differently. A cumulative excess chart needs a per-day series the API does not return yet.
-            </p>
+            <section className="card overflow-hidden">
+              <div className="card-hd">
+                <span className="card-t">Whole set</span>
+                <span className="ml-auto text-xs text-sub">
+                  {report.mode.replace(/_/g, " ")} · run {watLong(report.knownAt)}
+                  {report.synthetic ? " · synthetic" : ""}
+                </span>
+              </div>
+              <ComparisonTable arms={report.arms} benchmark={report.benchmark} />
+            </section>
+            {report.note ? null : (
+              <p className="text-xs text-sub">
+                {report.disagreements} cases where Prior and no memory decided differently.
+              </p>
+            )}
           </div>
         ) : (
           <div className="card px-6 py-10 text-center">

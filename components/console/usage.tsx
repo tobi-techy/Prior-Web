@@ -50,7 +50,7 @@ function PlanUsage() {
         </div>
       ) : null}
       <p className="mt-2 font-mono text-xs text-sub">
-        {n(s.callsToday)}
+        {n(s.recalls)} recalls · {n(s.activeRules)} active rules this month · {n(s.callsToday)}
         {s.callsLimit ? ` of ${n(s.callsLimit)}` : ""} calls today · {n(s.errorsToday)} errors
       </p>
     </div>

@@ -72,6 +72,9 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
   const skipsRight = skips.filter((c) => c.outcome === "saved").length;
   const next = [...pending].filter((c) => c.dueInMin > 0).sort((a, b) => a.dueInMin - b.dueInMin)[0];
   const overdue = pending.filter((c) => c.status === "Overdue");
+  // A failing CoinGecko read is the usual reason a check-back goes overdue. Say so with the
+  // source's own error instead of leaving the row silent.
+  const sourceError = data.find((c) => c.lastError && /coingecko|401|403|429|rate|price_source/i.test(c.lastError))?.lastError ?? null;
 
   const rows = useMemo(
     // The API orders each list; the tab picks between them and the filters narrow what it sent.
@@ -100,6 +103,14 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
         <b className="font-medium text-ink">{usd(madeUsd, false)}</b> and lost <b className="font-medium text-ink">{usd(Math.abs(lostUsd), false)}</b>.
         {unpriced ? ` ${unpriced} settled ${unpriced === 1 ? "row came" : "rows came"} back without a dollar effect and ${unpriced === 1 ? "is" : "are"} left out of these totals.` : null}
       </p>
+      {sourceError ? (
+        <div role="status" className="mb-4 rounded-[10px] border border-warn/40 bg-warn-bg px-3.5 py-3 text-sm text-ink">
+          <b className="font-medium">CoinGecko reads are failing.</b> {sourceError}. The worker retries on its own;
+          set <span className="font-mono text-xs">COINGECKO_API_KEY</span> and a{" "}
+          <span className="font-mono text-xs">COINGECKO_TIER</span> the key answers on (or wait out the rate limit),
+          then the next read settles these rows.
+        </div>
+      ) : null}
       <StatStrip label="Check-backs at a glance" className="mb-4">
         <Stat size="sm" label="Pending" value={pending.length} context={next ? `next ${next.due}` : "none due"} />
         <Stat size="sm" label="Settled" value={settled.length} context={`${skips.length} skips, ${settled.length - skips.length} trades`} />
@@ -196,8 +207,17 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
                   <i className={`block h-full ${c.status === "Overdue" ? "bg-warn" : c.status === "Settled" ? "bg-sub" : "bg-check"}`} style={{ width: `${c.progress}%` }} />
                 </span>
                 <span className="font-mono text-xs">{c.progress}%</span>
+                {c.source ? <small className="block font-mono text-[11px] leading-3 text-sub">via {c.source}</small> : null}
               </td>
-              <td className={`n ${c.status === "Overdue" ? "text-warn" : ""}`}>{c.due}</td>
+              <td className={`n ${c.status === "Overdue" ? "text-warn" : ""}`}>
+                {c.due}
+                {c.attempts ? (
+                  <small className="block text-[11px] leading-3 text-sub">
+                    {c.attempts} {c.attempts === 1 ? "attempt" : "attempts"}
+                    {c.nextRetryAt ? ` · retry ${c.nextRetryAt.replace(/^\w+ \d+ \w+ /, "")}` : ""}
+                  </small>
+                ) : null}
+              </td>
               <td className="n">
                 <span className={c.status === "Settled" ? "text-ink" : "text-sub"}>{c.excessPct == null ? "—" : pctS(c.excessPct)}</span>
                 {c.status !== "Settled" ? <small className="block text-[11px] leading-3 text-sub">so far</small> : null}
