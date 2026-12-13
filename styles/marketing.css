@@ -148,6 +148,12 @@ html.mk-theming *, html.mk-theming *::before, html.mk-theming *::after {
   padding: 36px 36px 0; box-sizing: border-box; display: flex; flex-direction: column;
 }
 .mk-dash > img { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mk-cg {
+  position: absolute; top: 10px; right: 12px; display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px;
+  border-radius: 999px; background: rgba(255, 255, 255, .88); color: #3A3A44; font: 500 11px/1 var(--mk-sans); text-decoration: none;
+}
+.mk-dash > .mk-cg img { position: static; z-index: auto; width: 14px; height: 14px; }
+.mk-cg:hover { color: #111114; }
 .mk-app {
   flex: 1 0 0; min-height: 444px; position: relative; overflow: hidden; display: grid; grid-template-columns: 220px minmax(0, 1fr) 320px;
   background: #fff; border: 1px solid #E6E7EB; border-bottom: 0; border-radius: 8px 8px 0 0;

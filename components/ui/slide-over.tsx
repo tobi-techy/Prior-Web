@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode } from "react";
+import { CoinGeckoAttribution } from "./coingecko-attribution";
 import { Icon } from "./icon";
 
 /**
@@ -18,6 +19,7 @@ export function SlideOver({
   children,
   onPrev,
   onNext,
+  attribution = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -29,6 +31,8 @@ export function SlideOver({
   children: ReactNode;
   onPrev?: () => void;
   onNext?: () => void;
+  /** Show "Data by Coingecko API" under the content, for panels that show market data. */
+  attribution?: boolean;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const lastFocus = useRef<Element | null>(null);
@@ -92,7 +96,14 @@ export function SlideOver({
               </div>
             </div>
             {tabs ? <div className="flex-none border-b border-ln px-5 pb-3">{tabs}</div> : null}
-            <div className="min-h-0 flex-1 overflow-auto p-5">{children}</div>
+            <div className="min-h-0 flex-1 overflow-auto p-5">
+              {children}
+              {attribution ? (
+                <div className="mt-8 flex justify-end">
+                  <CoinGeckoAttribution />
+                </div>
+              ) : null}
+            </div>
             {footer ? <div className="flex flex-none flex-wrap items-center gap-2 border-t border-ln px-5 py-3">{footer}</div> : null}
           </>
         ) : null}

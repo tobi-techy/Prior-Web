@@ -93,6 +93,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
   return (
     <SlideOver
       open={open}
+      attribution
       onClose={() => (setTab("overview"), onClose())}
       onPrev={onPrev}
       onNext={onNext}

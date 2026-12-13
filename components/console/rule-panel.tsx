@@ -141,6 +141,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
   return (
     <SlideOver
       open={open}
+      attribution
       onClose={close}
       width="side"
       title={`${rule.id} ${rule.sentence.charAt(0).toLowerCase()}${rule.sentence.slice(1)}.`}

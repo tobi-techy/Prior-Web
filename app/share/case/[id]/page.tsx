@@ -10,6 +10,7 @@ import { usd } from "@/lib/format";
 import { proofOf, statusLabel } from "@/lib/proof";
 import { shareSecret, verifyShareToken } from "@/lib/share/link";
 import { watLong } from "@/lib/time";
+import { CoinGeckoAttribution } from "@/components/ui/coingecko-attribution";
 
 /**
  * A read-only Case, for someone the operator sent the link to.
@@ -138,6 +139,7 @@ export default async function SharedCasePage({
 
         <footer className="mt-10 flex flex-wrap items-center gap-3 border-t border-ln pt-6 text-sm text-sub">
           <span>Link expires {expires}.</span>
+          <CoinGeckoAttribution />
           <Link href="/sign-up" rel="noreferrer" className="btn btn-ink ml-auto">
             Give your agent memory →
           </Link>
