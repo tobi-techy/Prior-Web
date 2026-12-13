@@ -1,5 +1,5 @@
 import { apiTimeMs } from "@/lib/time";
-import type { Case, CaseCheckBack, CaseDetail, DecisionInput, SimilarCase, TraceStep, TradeVenue } from "@/lib/types";
+import type { Case, CaseCheckBack, CaseDetail, DecisionInput, MarketAtDecision, MarketFact, SimilarCase, TraceStep, TradeVenue } from "@/lib/types";
 
 /** Sample cases for Launch scout. "Now" is Thu 3 Dec 2026, 11:26 WAT. */
 export const CASES: Case[] = [
@@ -135,6 +135,33 @@ function traceFor(c: Case, firedId: string | null): TraceStep[] {
   ];
 }
 
+/** The market the sample case was decided in. Only the facts the sample carries; the rest read as missing. */
+function marketFor(decidedAt: string, f: CaseFacts): MarketAtDecision {
+  const seenAt = new Date(apiTimeMs(decidedAt)).toISOString();
+  const row = (key: string, label: string, unit: string, value: number | null): MarketFact => ({
+    key,
+    label,
+    unit,
+    value,
+    source: "coingecko_onchain",
+    knownAt: value == null ? null : seenAt,
+    present: value != null,
+  });
+  return {
+    seenAt,
+    facts: [
+      row("price_usd", "Price", "usd", null),
+      row("liquidity_usd", "Pool liquidity", "usd", f.poolUsd),
+      row("volume_usd", "24h volume", "usd", null),
+      row("pool_age_min", "Pool age", "minutes", f.ageMin),
+      row("buys_24h", "Buys 24h", "count", null),
+      row("sells_24h", "Sells 24h", "count", null),
+    ],
+    regimeTags: f.poolUsd < 50_000 ? ["low_liquidity"] : [],
+    regimeDerived: true,
+  };
+}
+
 /** The full $MOODENG case, the one the console's review flow is built around. */
 export const MOODENG_DETAIL: CaseDetail = {
   id: "case_8f3a21",
@@ -150,6 +177,7 @@ export const MOODENG_DETAIL: CaseDetail = {
     { caseId: "case_2a91c4", coin: "goat", token: "GOAT", similarity: 0.83, decision: "Buy", outcome: "Win", excess: "+38%", settled: "3 Dec" },
   ],
   audit: { state: "passed", passed: true, line: "Nothing from after 11:31:04 WAT was used. 58 memory objects checked, 0 from the future.", visible: [], excluded: [] },
+  market: marketFor("2026-12-02T11:31:04+01:00", FACTS.case_8f3a21!),
   trace: [
     { at: "11:31:01.204", step: "prior_check received", ms: 0, detail: "token=$MOODENG side=buy size_usd=50 subject=wallet_7xk" },
     { at: "11:31:01.231", step: "snapshot.load", ms: 27, detail: "holders=1204 top10=0.31 pool_usd=84000 age_min=14" },
@@ -278,6 +306,7 @@ export function caseDetailFor(c: Case): CaseDetail {
     inputs,
     nearest,
     audit: { state: "passed", passed: true, line: `Nothing from after ${c.seenAt} WAT on ${day} Dec was used. ${40 + (c.id.charCodeAt(7) % 30)} memory objects checked, 0 from the future.`, visible: [], excluded: [] },
+    market: marketFor(c.decidedAt, f),
     trace: traceFor(c, firedId),
     snapshot: [
       { label: "Holders", value: f.holders.toLocaleString("en-US") },

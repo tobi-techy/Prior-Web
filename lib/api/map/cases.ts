@@ -4,7 +4,7 @@ import { benchmarkReturnOf, coinKey, compare, conditionParts, decisionOf, excess
 import { watDayTime, watLong } from "@/lib/time";
 import { proofOf } from "@/lib/proof";
 import { mapExecutionQuality } from "./quality";
-import type { Case, CaseDetail, DecisionInput } from "@/lib/types";
+import type { Case, CaseDetail, DecisionInput, MarketAtDecision } from "@/lib/types";
 
 /** A case as GET /v1/cases?fields=summary returns it, or the full case from GET /v1/cases/{id}. */
 export type CaseLike = Pick<ApiCaseSummary, "id" | "subject_id" | "kind" | "action" | "instrument" | "decided_at" | "size" | "warnings" | "synthetic"> & { outcome: CaseOutcome; execution?: ApiExecution | null };
@@ -179,6 +179,7 @@ export function mapCaseDetail(
         ? [{ label: "Regime", value: (facts.regime_tags as string[]).join(", ") }]
         : []),
     ],
+    market: marketOf(c),
     recalled: recalledRules.map((r) => ({ id: rules.byVersion.get(r.id)?.handle ?? r.id, text: rules.byVersion.get(r.id)?.text ?? "Rule version no longer listed", result: r.matched ? "Matched" : "Did not fire" })),
     similarCases: nearest.length,
     outcome: o
@@ -229,6 +230,21 @@ export function mapCaseDetail(
           ...(last && o.pnl_pct != null ? { result: signedPct(o.pnl_pct, 1), tone: o.pnl_pct < 0 ? ("loss" as const) : ("win" as const) } : {}),
         };
       }),
+  };
+}
+
+/** The market block GET /cases/{id} carries; a case served without it shows no rows rather than a guess. */
+function marketOf(c: ApiCase): MarketAtDecision {
+  const m = c.market;
+  if (!m) {
+    const tags = c.snapshot.facts.regime_tags;
+    return { seenAt: c.snapshot.seen_at, facts: [], regimeTags: Array.isArray(tags) ? tags.map(String) : [], regimeDerived: false };
+  }
+  return {
+    seenAt: m.seen_at,
+    facts: m.facts.map((f) => ({ key: f.key, label: f.label, unit: f.unit, value: f.value, source: f.source, knownAt: f.known_at, present: f.status === "present" })),
+    regimeTags: m.regime_tags,
+    regimeDerived: m.regime_derived,
   };
 }
 

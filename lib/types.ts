@@ -66,6 +66,28 @@ export interface TraceStep {
   detail: string;
 }
 
+/** One fact the snapshot carried at decision time, or a dash when it carried none. */
+export interface MarketFact {
+  key: string;
+  label: string;
+  /** "usd" | "minutes" | "count" — how the value reads. */
+  unit: string;
+  value: number | null;
+  /** Where the read came from: `coingecko` or `coingecko_onchain`. */
+  source: string;
+  knownAt: string | null;
+  present: boolean;
+}
+
+/** The market the case was decided in. Nothing here is read now; it is what the snapshot held. */
+export interface MarketAtDecision {
+  seenAt: string;
+  facts: MarketFact[];
+  regimeTags: string[];
+  /** True when the tags were derived from the facts at read time because none were stored. */
+  regimeDerived: boolean;
+}
+
 export interface CaseDetail {
   id: string;
   title: string;
@@ -91,6 +113,8 @@ export interface CaseDetail {
   };
   trace: TraceStep[];
   snapshot: { label: string; value: string; venue?: string }[];
+  /** The market at decision time: every fact with its source and read time, or a dash. */
+  market: MarketAtDecision;
   recalled: { id: string; text: string; result: "Matched" | "Did not fire" }[];
   similarCases: number;
   outcome: { label: string; value: string; tone?: "down" | "up" }[];

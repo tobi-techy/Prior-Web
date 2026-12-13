@@ -17,10 +17,11 @@ import { SlideOver } from "@/components/ui/slide-over";
 import { Tabs } from "@/components/ui/tabs";
 import { Coin, VenueLogo } from "@/components/ui/coin";
 import { Term } from "@/components/ui/term";
+import { money, count } from "@/lib/api/map/common";
 import { API_SNIPPETS } from "@/lib/data/api-snippets";
 import { useConsole } from "@/lib/state/console-context";
 import { useGuest } from "@/lib/state/guest-context";
-import type { CaseDetail, DecisionInput } from "@/lib/types";
+import type { CaseDetail, DecisionInput, MarketAtDecision, MarketFact } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
 import { ExecutionQualityBlock } from "./execution-quality";
 import { ReplayLog } from "./replay-log";
@@ -165,6 +166,7 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
       {t === "overview" ? (
         <>
           <AuditHero detail={detail} onOpenRule={onOpenRule} />
+          <MarketAtDecision market={detail.market} />
           <div className="mt-[22px] rounded-[10px] border border-ln bg-soft px-3.5 py-3">
             <p className="lab mb-1.5">Why</p>
             <p className="text-[15px] leading-[22px] font-medium tracking-[-0.2px] text-ink">{detail.why.headline}</p>
@@ -478,6 +480,59 @@ function AuditHero({ detail, onOpenRule }: { detail: CaseDetail; onOpenRule: (id
       <div className="mt-3 grid grid-cols-2 gap-6 max-[640px]:grid-cols-1">
         <RuleList label="Visible at cutoff" rules={detail.audit.visible} onOpenRule={onOpenRule} />
         <RuleList label="Excluded as future" rules={detail.audit.excluded} onOpenRule={onOpenRule} />
+      </div>
+    </section>
+  );
+}
+
+/** The market the snapshot held at decision time. A fact it never carried is a dash, never a guess. */
+function marketValue(f: MarketFact): string {
+  if (!f.present || f.value == null) return "—";
+  if (f.unit === "usd") return money(f.value, { digits: Math.abs(f.value) < 1 && f.value !== 0 ? 4 : 2 });
+  if (f.unit === "minutes") return f.value < 120 ? `${Math.round(f.value)} min` : `${(f.value / 60).toFixed(1)} h`;
+  return count(Math.round(f.value));
+}
+
+/** The market at decision: every fact with the source it came from and when it was read. */
+function MarketAtDecision({ market }: { market: MarketAtDecision }) {
+  return (
+    <section aria-label="Market at decision" className="mt-3 rounded-[10px] border border-ln px-3.5 py-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <p className="lab">Market at decision</p>
+        <p className="font-mono text-xs text-sub">snapshot seen {watLong(market.seenAt)}</p>
+      </div>
+      {market.facts.length ? (
+        <dl className="mt-3 grid grid-cols-3 gap-x-6 gap-y-3 max-[640px]:grid-cols-1">
+          {market.facts.map((f) => (
+            <div key={f.key}>
+              <dt className="lab">{f.label}</dt>
+              <dd className="mt-1 font-mono text-[13px] text-ink">
+                {f.present ? marketValue(f) : <span className="text-sub">— not read</span>}
+              </dd>
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[11px] text-sub">
+                <span className="kchip">{f.source}</span>
+                {f.present && f.knownAt ? <span>{watLong(f.knownAt)}</span> : null}
+              </p>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p className="mt-1.5 text-tx">The API served this case without market rows. Nothing here is filled in.</p>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-ln pt-3">
+        <span className="lab mr-1">Regime</span>
+        {market.regimeTags.length ? (
+          <>
+            {market.regimeTags.map((tag) => (
+              <span key={tag} className="chip">
+                {tag}
+              </span>
+            ))}
+            {market.regimeDerived ? <span className="text-xs text-sub">derived from these facts</span> : null}
+          </>
+        ) : (
+          <span className="text-xs text-sub">No regime tag from the facts this snapshot read.</span>
+        )}
       </div>
     </section>
   );
