@@ -6,6 +6,7 @@ import { ConsoleProvider, useConsole } from "@/lib/state/console-context";
 import { GuestProvider, useGuest } from "@/lib/state/guest-context";
 import { ViewModeProvider } from "@/lib/view-mode";
 import { GO_PREFIX, GO_PREFIX_MS, goTarget, isEditableTarget } from "@/lib/shortcuts";
+import { CoinGeckoAttribution } from "@/components/ui/coingecko-attribution";
 import { ApiDrawer } from "./api-drawer";
 import { AskPrior } from "./ask-prior";
 import { CommandPalette } from "./command-palette";
@@ -87,6 +88,9 @@ function Frame({ children, user, agents, activeAgentId, guestWarming }: { childr
         <AsOfBar />
         <div id="view" className={`min-h-0 flex-1 overflow-auto px-8 pt-6 pb-8 max-[640px]:px-3 max-[640px]:py-4 ${apiOpen ? "pb-[240px]" : ""}`}>
           {children}
+          <footer className="mx-auto mt-10 flex w-full max-w-[1200px] justify-end">
+            <CoinGeckoAttribution />
+          </footer>
         </div>
         <ApiDrawer />
       </div>

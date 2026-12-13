@@ -4,6 +4,7 @@ export * from "./card";
 export * from "./chip";
 export * from "./code-block";
 export * from "./coin";
+export * from "./coingecko-attribution";
 export * from "./copy-id";
 export * from "./empty-state";
 export * from "./icon";

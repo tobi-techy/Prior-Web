@@ -562,6 +562,10 @@ export function HeroDashboard() {
           </div>
         </aside>
       </div>
+      <a className="mk-cg" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">
+        <img src="/logos/coingecko.svg" alt="Coingecko" width={14} height={14} />
+        Data by Coingecko API
+      </a>
     </section>
   );
 }

@@ -71,6 +71,7 @@ export function CheckBackPanel({ cb, open, onClose, onOpenCase, onOpenRule, onPr
   return (
     <SlideOver
       open={open}
+      attribution
       onClose={close}
       onPrev={onPrev}
       onNext={onNext}
