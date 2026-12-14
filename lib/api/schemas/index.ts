@@ -167,6 +167,28 @@ export const WindowQualitySchema = z.object({
   total_hidden_cost_usd: nnum,
 });
 
+/**
+ * The market a case was decided in, as the API reports it: one row per fact, with the source it
+ * came from and when it was read, or `status: "missing"` for a fact the snapshot never carried.
+ */
+export const MarketFactSchema = z.object({
+  key: z.string(),
+  label: z.string(),
+  unit: z.string(),
+  value: num.nullable(),
+  source: z.string(),
+  known_at: ts.nullable(),
+  status: z.enum(["present", "missing"]),
+});
+
+export const MarketSchema = z.object({
+  seen_at: ts,
+  facts: z.array(MarketFactSchema),
+  regime_tags: z.array(z.string()),
+  /** True when the console's tags were derived from the facts at read time, not stored at record time. */
+  regime_derived: z.boolean(),
+});
+
 export const CaseSchema = z.object({
   id: z.string(),
   agent_id: z.string(),
@@ -178,6 +200,8 @@ export const CaseSchema = z.object({
   instrument: z.object({ chain: z.string(), mint: z.string(), symbol: z.string(), market_id: z.string().nullable(), venue: z.string().nullable() }),
   decided_at: ts,
   snapshot: z.object({ seen_at: ts, facts: z.record(z.string(), z.unknown()) }),
+  /** The market facts the snapshot carried, as GET /cases/{id} reports them (prior/api/routes/market.py). */
+  market: MarketSchema.optional(),
   reasoning: z.string().nullable(),
   recalled: z.object({ trace_id: z.string(), cutoff: ts, retrieved: z.array(RetrievedSchema), max_known_at: ts.nullable() }).nullable(),
   recorded_at: ts,

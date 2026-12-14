@@ -9,7 +9,7 @@ import { mapRule, parseRulePage, ruleIndex } from "@/lib/api/map/rules";
 import { mapMemoryGraph, parseMemoryGraph } from "@/lib/api/map/memory-graph";
 import { mapSubject, parseSubjectPage } from "@/lib/api/map/subjects";
 import { mapWhoAmI, parseWhoAmI } from "@/lib/api/map/whoami";
-import { RecallSchema } from "@/lib/api/schemas";
+import { CaseSchema, RecallSchema } from "@/lib/api/schemas";
 import { fixture } from "./fixtures";
 
 const cases = parseCasePage(fixture("cases")).items;
@@ -74,6 +74,39 @@ describe("cases", () => {
     expect(d.nearest).toEqual([]); // no neighbour and no stored trace: empty, never sample
     expect(d.trace).toEqual([]);
     expect(d.replay.command).toBe(`prior replay ${cases[0]!.id} --audit`);
+  });
+
+  it("carries the market at decision, and leaves a fact it never read missing", () => {
+    const parsed = CaseSchema.parse({
+      ...cases[0]!,
+      market: {
+        seen_at: "2026-10-26T00:00:00Z",
+        facts: [
+          { key: "price_usd", label: "Price", unit: "usd", value: 0.0084, source: "coingecko", known_at: "2026-10-26T00:00:00Z", status: "present" },
+          { key: "volume_usd", label: "24h volume", unit: "usd", value: null, source: "coingecko_onchain", known_at: null, status: "missing" },
+        ],
+        regime_tags: ["low_liquidity"],
+        regime_derived: true,
+      },
+    });
+    const d = mapCaseDetail(parsed, index, null, null);
+
+    expect(d.market.seenAt).toBe("2026-10-26T00:00:00Z");
+    expect(d.market.facts.map((f) => [f.key, f.value, f.present])).toEqual([
+      ["price_usd", 0.0084, true],
+      ["volume_usd", null, false],
+    ]);
+    expect(d.market.facts[0]!.source).toBe("coingecko");
+    expect(d.market.regimeTags).toEqual(["low_liquidity"]);
+    expect(d.market.regimeDerived).toBe(true);
+  });
+
+  it("shows no market rows for a case served without them rather than inventing any", () => {
+    const d = mapCaseDetail(cases[0]!, index, null, null);
+
+    expect(d.market.facts).toEqual([]);
+    expect(d.market.regimeTags).toEqual([]);
+    expect(d.market.seenAt).toBe(cases[0]!.snapshot.seen_at);
   });
 
   it("names an audit that never ran instead of calling it failed", () => {
