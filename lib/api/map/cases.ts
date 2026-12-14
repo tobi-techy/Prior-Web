@@ -3,6 +3,7 @@ import type { RuleIndex } from "./rules";
 import { benchmarkReturnOf, coinKey, compare, conditionParts, decisionOf, excessReturnOf, factLabel, factValue, money, outcomeFromLabel, outcomeOf, pnlUsdOf, settledOutcome, signedPct, type CaseOutcome } from "./common";
 import { watDayTime, watLong } from "@/lib/time";
 import { proofOf } from "@/lib/proof";
+import { mapExecutionQuality } from "./quality";
 import type { Case, CaseDetail, DecisionInput } from "@/lib/types";
 
 /** A case as GET /v1/cases?fields=summary returns it, or the full case from GET /v1/cases/{id}. */
@@ -212,6 +213,7 @@ export function mapCaseDetail(
     },
     json: c as unknown as Record<string, unknown>,
     proof: proofOf(c.execution),
+    executionQuality: mapExecutionQuality(c.execution_quality),
     decidedAt: c.decided_at,
     decision: row.decision,
     token: row.token,

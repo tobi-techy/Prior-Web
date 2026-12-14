@@ -22,6 +22,7 @@ import { useConsole } from "@/lib/state/console-context";
 import { useGuest } from "@/lib/state/guest-context";
 import type { CaseDetail, DecisionInput } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
+import { ExecutionQualityBlock } from "./execution-quality";
 import { ReplayLog } from "./replay-log";
 import { TxProof } from "./tx-proof";
 import { ViewModeToggle } from "./view-mode-toggle";
@@ -267,6 +268,12 @@ export function CasePanel({ detail, loading, open, onClose, onPrev, onNext, onOp
                 <div className="mt-3">
                   <p className="lab mb-1.5">Execution</p>
                   <TxProof proof={detail.proof} />
+                </div>
+              ) : null}
+              {detail.executionQuality ? (
+                <div className="mt-3">
+                  <p className="lab mb-1.5">Execution quality</p>
+                  <ExecutionQualityBlock quality={detail.executionQuality} />
                 </div>
               ) : null}
             </div>
