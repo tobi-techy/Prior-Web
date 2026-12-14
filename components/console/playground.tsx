@@ -1,331 +1,467 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { priorClient } from "@/lib/api/client";
-import { API_BASE, isLive } from "@/lib/api/config";
 import { PriorApiError } from "@/lib/api/errors";
 import { recall } from "@/lib/api/resources";
 import type { ApiRecall } from "@/lib/api/schemas";
-import { Badge } from "@/components/ui/badge";
-import { Coin } from "@/components/ui/coin";
-import { CopyButton } from "@/components/ui/copy-id";
+import { CopyId } from "@/components/ui/copy-id";
 import { Icon } from "@/components/ui/icon";
-import { Tabs } from "@/components/ui/tabs";
 import { useConsole } from "@/lib/state/console-context";
-import { Field, Select, Switch } from "./form";
-import { Page, PageHeader } from "./page-header";
+import { Switch } from "./form";
 
-const TOKENS = ["MOODENG", "GOAT", "POPCAT", "WIF", "BONK", "PNUT", "MEW", "BOME", "FARTCOIN"];
-const LANGS = ["cURL", "Python", "TypeScript", "MCP"] as const;
-
-/** Playground: send a request the way your agent would and watch Prior decide. Live mode calls POST /v1/recall. */
+/**
+ * Playground: a conversation with the engine. Each turn is one snapshot — what you say becomes the
+ * facts Prior reads — and the reply is the recall, with the rules and cases behind it. "Compare
+ * without memory" answers the same snapshot at a cutoff before any of those rules was learned.
+ */
 export function Playground() {
-  return isLive ? <LivePlayground /> : <SamplePlayground />;
+  return <LivePlayground />;
 }
 
-const LIVE_SIGNALS: [string, string][] = [
-  ["market_cap_usd", "5000000"],
-  ["volume_usd", "2000000"],
-  ["return_24h_pct", "3.5"],
-];
+type Facts = [string, string][];
+type Compared = { r: ApiRecall; ms: number; asOf: string };
+type Result = { r: ApiRecall; ms: number; cold: Compared | null };
+type Turn = {
+  id: string;
+  said: string;
+  facts: Facts;
+  seenAt: string;
+  asOf: string;
+  state: { kind: "run" } | { kind: "done"; out: Result } | { kind: "error"; message: string };
+};
 
-/** Real recall through the console proxy: the snapshot you type, against memory as of now or a cutoff. */
-function LivePlayground() {
-  const { openPanel } = useConsole();
-  const [signals, setSignals] = useState<[string, string][]>(LIVE_SIGNALS);
-  const [subject, setSubject] = useState("");
-  const [asOf, setAsOf] = useState("");
-  const [state, setState] = useState<{ kind: "idle" } | { kind: "run" } | { kind: "done"; r: ApiRecall; ms: number } | { kind: "error"; message: string }>({ kind: "idle" });
-  const facts = Object.fromEntries(signals.filter(([k]) => k).map(([k, v]) => [k, v.trim() !== "" && !Number.isNaN(Number(v)) ? Number(v) : v]));
-  const asOfIso = asOf ? new Date(`${asOf}:00+01:00`).toISOString() : undefined;
-  const body = { snapshot: { seen_at: asOfIso ?? "now", facts }, ...(asOfIso ? { as_of: asOfIso } : {}), ...(subject ? { subject_id: subject } : {}) };
-  const curl = `curl -X POST "${API_BASE}/v1/recall" \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify(body)}'`;
+type Run = (input: { said: string; facts: Facts; asOf: string; compare: boolean }) => Promise<Result>;
 
-  const run = async () => {
-    setState({ kind: "run" });
+const TOKENS = ["MOODENG", "GOAT", "POPCAT", "WIF", "BONK", "PNUT", "MEW", "BOME", "FARTCOIN"];
+const UNIT: Record<string, number> = { k: 1e3, m: 1e6, b: 1e9 };
+
+/** The sentence a fresh playground starts with: the three signals the demo rules read. */
+const FIRST = "MOODENG market cap $5M, volume $2M, up 3.5% today";
+
+/**
+ * Read a sentence into facts. It is a small reader on purpose — the snapshot is shown and editable
+ * under the composer, so whatever it did not catch is one keystroke away, and nothing is inferred
+ * behind the developer's back.
+ */
+function readFacts(text: string): Facts {
+  const out = new Map<string, string>();
+  const symbol = text.match(/\$([A-Za-z]{2,12})\b/)?.[1] ?? TOKENS.find((t) => new RegExp(`\\b${t}\\b`, "i").test(text));
+  if (symbol) out.set("symbol", symbol.toUpperCase());
+
+  const num = /\$?([0-9]+(?:\.[0-9]+)?)\s*([kKmMbB])?(%)?/g;
+  for (const m of text.matchAll(num)) {
+    const [whole, digits, unit, pct] = m;
+    if (!digits || !whole) continue;
+    if (digits.length === 1 && !unit && !pct) continue; // "at 5" is a word, not a signal
+    const lead = text.slice(Math.max(0, (m.index ?? 0) - 24), m.index).toLowerCase();
+    const before = lead.slice(Math.max(lead.lastIndexOf(","), lead.lastIndexOf(";"), lead.lastIndexOf(" and ")) + 1);
+    const value = Number(digits) * (unit ? (UNIT[unit.toLowerCase()] ?? 1) : 1);
+    const said = `${before}${whole.toLowerCase()}`;
+    if (pct) {
+      if (!out.has("return_24h_pct")) out.set("return_24h_pct", String(/down|fell|drop|loss|-\s*$/.test(before) ? -value : value));
+    } else if (/market\s*cap|mcap|\bcap\b/.test(before)) {
+      if (!out.has("market_cap_usd")) out.set("market_cap_usd", String(value));
+    } else if (/volume|\bvol\b/.test(before)) {
+      if (!out.has("volume_usd")) out.set("volume_usd", String(value));
+    } else if (/\$|price|\bat\b/.test(before) && !/return|pct|%/.test(said)) {
+      if (!out.has("price_usd")) out.set("price_usd", String(value));
+    }
+  }
+  return [...out.entries()];
+}
+
+const fmtNumber = (value: unknown) => {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  const abs = Math.abs(n);
+  if (abs >= 1e9) return `${+(n / 1e9).toFixed(2)}B`;
+  if (abs >= 1e6) return `${+(n / 1e6).toFixed(2)}M`;
+  if (abs >= 1e3) return `${+(n / 1e3).toFixed(2)}k`;
+  return String(+n.toFixed(2));
+};
+
+/** `market_cap_usd >= 3.18M` — a rule's condition without its evidence paragraph. */
+function conditionText(condition: Record<string, unknown>): string {
+  const clauses = Array.isArray(condition.all) ? condition.all : [condition];
+  return clauses
+    .flatMap((clause) => {
+      const c = clause as { fact?: unknown; op?: unknown; value?: unknown };
+      if (typeof c.fact !== "string") return [];
+      return [`${c.fact} ${typeof c.op === "string" ? c.op : "="} ${fmtNumber(c.value)}`];
+    })
+    .join(" · ");
+}
+
+const asFacts = (facts: Facts) => Object.fromEntries(facts.filter(([k]) => k.trim()).map(([k, v]) => [k, v.trim() !== "" && !Number.isNaN(Number(v)) ? Number(v) : v]));
+
+/** The cutoff just before the oldest rule on screen was learned: memory off, same snapshot. */
+function coldStart(r: ApiRecall): string | null {
+  const known = r.rules.map((x) => Date.parse(x.known_at)).filter((n) => !Number.isNaN(n));
+  return known.length ? new Date(Math.min(...known) - 1000).toISOString() : null;
+}
+
+const stamp = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : `${d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" })} WAT`;
+};
+
+export function LivePlayground() {
+  const { asOf: consoleAsOf } = useConsole();
+  const run: Run = async ({ facts, asOf, compare }) => {
+    const seenAt = asOf || new Date().toISOString();
+    const body = { snapshot: { seen_at: seenAt, facts: asFacts(facts) }, ...(asOf ? { as_of: asOf } : {}) };
     const started = performance.now();
+    const r = await recall(priorClient, body);
+    const ms = Math.round(performance.now() - started);
+    if (!compare) return { r, ms, cold: null };
+    const cutoff = coldStart(r);
+    if (!cutoff) return { r, ms, cold: null };
+    const atCutoff = Date.parse(body.snapshot.seen_at) > Date.parse(cutoff) ? cutoff : body.snapshot.seen_at;
+    const coldStarted = performance.now();
+    const cold = await recall(priorClient, { snapshot: { ...body.snapshot, seen_at: atCutoff }, as_of: cutoff });
+    return { r, ms, cold: { r: cold, ms: Math.round(performance.now() - coldStarted), asOf: cutoff } };
+  };
+  return <PlaygroundBody run={run} asOf={consoleAsOf} />;
+}
+
+function PlaygroundBody({ run, asOf }: { run: Run; asOf: string }) {
+  const { openPanel } = useConsole();
+  const [said, setSaid] = useState(FIRST);
+  const [facts, setFacts] = useState<Facts>(() => readFacts(FIRST));
+  const [edited, setEdited] = useState(false);
+  const [editor, setEditor] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [busy, setBusy] = useState(false);
+  const end = useRef<HTMLDivElement>(null);
+
+  // The reader keeps up with the sentence until the developer edits the snapshot by hand.
+  useEffect(() => {
+    if (!edited) setFacts(readFacts(said));
+  }, [said, edited]);
+
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "end" });
+  }, [turns.length]);
+
+  const post = async () => {
+    if (busy) return;
+    const turn: Turn = { id: `${Date.now()}`, said, facts, seenAt: asOf || new Date().toISOString(), asOf, state: { kind: "run" } };
+    setTurns((t) => [...t, turn]);
+    setBusy(true);
     try {
-      const seenAt = asOfIso ?? new Date().toISOString();
-      const r = await recall(priorClient, { ...body, snapshot: { seen_at: seenAt, facts } });
-      setState({ kind: "done", r, ms: Math.round(performance.now() - started) });
+      const out = await run({ said, facts, asOf, compare });
+      setTurns((t) => t.map((x) => (x.id === turn.id ? { ...x, state: { kind: "done", out } } : x)));
     } catch (e) {
-      setState({ kind: "error", message: e instanceof PriorApiError ? e.plain : e instanceof Error ? e.message : "Recall failed." });
+      setTurns((t) => t.map((x) => (x.id === turn.id ? { ...x, state: { kind: "error", message: e instanceof PriorApiError ? e.plain : e instanceof Error ? e.message : "Recall failed." } } : x)));
+    } finally {
+      setBusy(false);
     }
   };
 
   return (
-    <Page>
-      <PageHeader title="Playground" sub="Send the snapshot your agent would send and see what Prior recalls. This calls POST /v1/recall on your Prior API." />
-      <div className="grid grid-cols-2 items-start gap-6 max-[1100px]:grid-cols-1">
-        <section
-          className="card"
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-              e.preventDefault();
-              if (state.kind !== "run") void run();
-            }
-          }}
-        >
-          <div className="card-hd">
-            <span className="card-t">Request · POST /v1/recall</span>
-            <span className="ml-auto text-xs text-sub">key stays on the console server</span>
+    <div className="-mx-8 -mt-6 -mb-8 flex h-[calc(100%+56px)] min-h-[560px] overflow-hidden">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex-none px-8 pt-6">
+          <h1 className="text-[15px] leading-[22px] font-medium tracking-[-0.2px] text-ink">Playground</h1>
+          <p className="mt-0.5 text-xs text-sub">See what Prior remembers as you run it. Every turn is one snapshot, and the reply is the recall it earned.</p>
+        </header>
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[680px] px-8 py-5">
+            {turns.length ? (
+              <ol className="space-y-6">
+                {turns.map((t, i) => (
+                  <TurnView key={t.id} turn={t} last={i === turns.length - 1} onRetry={() => setSaid(t.said)} onOpen={openPanel} />
+                ))}
+              </ol>
+            ) : (
+              <Empty onPick={(s) => (setSaid(s), setEdited(false), setFacts(readFacts(s)))} />
+            )}
+            <div ref={end} />
           </div>
-          <div className="flex flex-col gap-4 p-4">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3 max-[640px]:grid-cols-1">
-              <Field label="Subject id (optional)">
-                <input className="input is-m" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="sub_…" />
-              </Field>
-              <Field label="As of, WAT (optional)">
-                <input className="input is-m" type="datetime-local" value={asOf} onChange={(e) => setAsOf(e.target.value)} aria-label="As of" />
-              </Field>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-sub">Snapshot facts</span>
-              {signals.map(([k, v], i) => (
-                <div key={i} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_32px] gap-1.5">
-                  <input className="input is-m" value={k} aria-label="Fact name" onChange={(e) => setSignals((s) => s.map((r, j) => (j === i ? [e.target.value, r[1]] : r)))} />
-                  <input className="input is-m" value={v} aria-label="Fact value" onChange={(e) => setSignals((s) => s.map((r, j) => (j === i ? [r[0], e.target.value] : r)))} />
-                  <button type="button" className="more size-8" aria-label={`Remove ${k}`} onClick={() => setSignals((s) => s.filter((_, j) => j !== i))}>
-                    <Icon name="close" size={14} />
+        </div>
+
+        <div className="flex-none bg-surface px-8 py-3">
+          <div className="mx-auto w-full max-w-[680px]">
+            <div
+              className="rounded-xl bg-raise px-3 py-2.5 transition-colors focus-within:bg-soft"
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  void post();
+                }
+              }}
+            >
+              <textarea
+                value={said}
+                onChange={(e) => setSaid(e.target.value)}
+                rows={2}
+                aria-label="Tell it what you saw"
+                placeholder="Tell it what you saw: MOODENG market cap $5.2M, volume $2.1M, up 40% today."
+                className="w-full resize-none bg-transparent text-[13px] leading-5 text-ink outline-none placeholder:text-sub"
+              />
+              <div className="mt-1 flex flex-wrap items-center gap-2">
+                <button type="button" aria-expanded={editor} onClick={() => setEditor((v) => !v)} className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 font-mono text-[11px] text-sub hover:bg-soft hover:text-ink">
+                  <Icon name="list" size={14} />
+                  Snapshot · {facts.length || "empty"}
+                </button>
+                <Switch checked={compare} onChange={setCompare}>
+                  Compare without memory
+                </Switch>
+                <span className="ml-auto flex items-center gap-2">
+                  <span className="font-mono text-[11px] text-sub">{asOf ? stamp(asOf) : "now"}</span>
+                  <button type="button" className="btn btn-ink h-8 gap-1.5 px-3" onClick={() => void post()} disabled={busy || !facts.length}>
+                    Run recall <span className="font-mono text-[11px] opacity-70">⌘↵</span>
                   </button>
-                </div>
-              ))}
-              <button type="button" className="h-7 self-start rounded-md px-1.5 text-xs font-medium text-sub hover:bg-soft hover:text-ink" onClick={() => setSignals((s) => [...s, ["", ""]])}>
-                + Add fact
-              </button>
-            </div>
-            <div className="overflow-hidden rounded-[10px] border border-ln">
-              <div className="flex items-center gap-1 border-b border-ln bg-raise px-3">
-                <span className="h-9 text-xs leading-9 font-medium text-ink">cURL</span>
-                <CopyButton text={curl} className="ml-auto h-[26px]" />
+                </span>
               </div>
-              <pre className="m-0 max-h-[260px] overflow-auto bg-raise px-3.5 py-3 font-mono text-xs leading-[18px] text-ink">{curl}</pre>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn btn-ink h-9 gap-1.5 px-3.5" onClick={() => void run()} disabled={state.kind === "run"}>
-                Run recall <span className="font-mono text-xs opacity-70">⌘↵</span>
-              </button>
-              <button type="button" className="btn h-9 px-3.5" onClick={() => setState({ kind: "idle" })}>
-                Reset
-              </button>
-            </div>
-          </div>
-        </section>
-        <section className="card min-h-[280px]" aria-live="polite" aria-label="Result">
-          {state.kind === "idle" ? (
-            <div className="flex min-h-[280px] items-center justify-center p-6 text-center text-sub">Run a recall to see which rules match this snapshot.</div>
-          ) : state.kind === "run" ? (
-            <div className="flex min-h-[280px] items-center justify-center gap-2 text-sub">
-              <span className="spin" />
-              Recalling…
-            </div>
-          ) : state.kind === "error" ? (
-            <div className="flex min-h-[280px] items-center justify-center p-6 text-center text-loss" role="alert">
-              {state.message}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4 p-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className={`inline-flex h-8 items-center rounded-full px-3.5 font-mono text-sm uppercase ${state.r.decision_hint === "skip" ? "bg-loss-bg text-loss" : "bg-soft text-ink"}`}>{state.r.decision_hint ?? "no hint"}</span>
-                <span className="font-mono text-xs text-sub">200 OK · {state.ms} ms{state.r.degraded ? " · degraded" : ""}</span>
-              </div>
-              <p className="text-[15px] leading-[22px] font-medium tracking-[-0.2px] text-ink">
-                {state.r.rules.filter((x) => x.matched).length
-                  ? `${state.r.rules.filter((x) => x.matched).map((x) => x.handle).join(", ")} matched this snapshot.`
-                  : `No rule matched. ${state.r.rules.length} rule${state.r.rules.length === 1 ? " was" : "s were"} checked.`}
-              </p>
-              {state.r.rules.length ? (
-                <div className="overflow-hidden rounded-lg border border-ln">
-                  {state.r.rules.map((x, i) => (
-                    <button key={x.id} type="button" onClick={() => openPanel("rule", x.handle)} className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-raise ${i ? "border-t border-ln" : ""}`}>
-                      <span className="chip max-w-[180px] truncate">{x.handle}</span>
-                      <span className="min-w-0 flex-1">{x.text}</span>
-                      {x.matched ? <Badge tone="live">Matched</Badge> : <span className="text-xs text-sub">not matched</span>}
-                    </button>
+
+            {editor ? (
+              <div className="mt-2 rounded-lg bg-soft p-2.5">
+                <p className="mb-1.5 font-mono text-[10px] tracking-wide text-sub uppercase">This turn sends</p>
+                <div className="space-y-1">
+                  {facts.map(([k, v], i) => (
+                    <div key={i} className="flex items-center gap-1.5">
+                      <input
+                        value={k}
+                        aria-label="Fact name"
+                        onChange={(e) => {
+                          setEdited(true);
+                          setFacts((f) => f.map((row, j) => (j === i ? [e.target.value, row[1]] : row)));
+                        }}
+                        className="input is-s h-7 flex-[1_1_140px] font-mono text-[11px]"
+                      />
+                      <input
+                        value={v}
+                        aria-label="Fact value"
+                        onChange={(e) => {
+                          setEdited(true);
+                          setFacts((f) => f.map((row, j) => (j === i ? [row[0], e.target.value] : row)));
+                        }}
+                        className="input is-s h-7 flex-[1_1_120px] font-mono text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`Remove ${k || "fact"}`}
+                        onClick={() => {
+                          setEdited(true);
+                          setFacts((f) => f.filter((_, j) => j !== i));
+                        }}
+                        className="grid size-6 place-items-center rounded text-sub hover:bg-soft hover:text-ink"
+                      >
+                        <svg viewBox="0 0 16 16" aria-hidden="true" className="ico ico-12" fill="none">
+                          <path d="M4 4l8 8M12 4l-8 8" />
+                        </svg>
+                      </button>
+                    </div>
                   ))}
                 </div>
-              ) : null}
-              <p className="font-mono text-xs text-sub">{state.r.trace_id}</p>
-            </div>
-          )}
-        </section>
+                <div className="mt-1.5 flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn h-6 px-2 text-[11px]"
+                    onClick={() => {
+                      setEdited(true);
+                      setFacts((f) => [...f, ["", ""]]);
+                    }}
+                  >
+                    Add fact
+                  </button>
+                  <button
+                    type="button"
+                    className="btn h-6 px-2 text-[11px]"
+                    onClick={() => {
+                      setEdited(false);
+                      setFacts(readFacts(said));
+                    }}
+                  >
+                    Read the sentence again
+                  </button>
+                  <span className="ml-auto font-mono text-[10px] text-sub">seen_at {turns.length ? stamp(asOf || new Date().toISOString()) : "now"}</span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
       </div>
-    </Page>
+
+    </div>
   );
 }
 
-function SamplePlayground() {
-  const { openPanel } = useConsole();
-  const [mode, setMode] = useState<"rest" | "mcp">("rest");
-  const [endpoint, setEndpoint] = useState("POST /v1/check");
-  const [agent, setAgent] = useState("trend-bot");
-  const [venue, setVenue] = useState("Jupiter");
-  const [token, setToken] = useState("MOODENG");
-  const [side, setSide] = useState("Buy");
-  const [size, setSize] = useState("2.5");
-  const [signals, setSignals] = useState([["holders_top10_pct", "41"], ["liquidity_usd", "182000"], ["age_hours", "6"]]);
-  const [honest, setHonest] = useState(true);
-  const [lang, setLang] = useState<(typeof LANGS)[number]>("cURL");
-  const [state, setState] = useState<"idle" | "run" | "done">("idle");
+function Empty({ onPick }: { onPick: (s: string) => void }) {
+  return (
+    <div className="pt-6">
+      <p className="text-[15px] leading-6 font-medium text-ink">Nothing to remember yet.</p>
+      <p className="mt-1 max-w-[460px] text-xs leading-5 text-sub">This playground starts empty. Say what you saw, and Prior answers with the rules it has learned — quoting the cases that taught it. Nothing here is stored.</p>
+      <ol className="mt-5 space-y-1">
+        {[
+          { step: "Tell it something", says: "A sentence with a token and a couple of numbers becomes the snapshot.", act: () => onPick(FIRST) },
+          { step: "Run a recall", says: "The decision, the rules that matched and the cases behind them.", act: () => onPick(FIRST) },
+          { step: "Compare without memory", says: "The same snapshot at a cutoff before those rules were learned.", act: () => onPick("WIF market cap $1.1B, volume $90M, down 12% today") },
+        ].map((row, i) => (
+          <li key={row.step}>
+            <button type="button" onClick={row.act} className="flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-soft">
+              <span className="mt-0.5 w-5 flex-none font-mono text-[10px] text-sub">{i + 1}</span>
+              <span className="min-w-0">
+                <span className="block text-[12.5px] font-medium text-ink">
+                  {row.step} <span className="ml-1 font-mono text-[10px] font-normal text-sub">Step {i + 1} of 3</span>
+                </span>
+                <span className="block text-[11px] leading-4 text-sub">{row.says}</span>
+              </span>
+              <Icon name="right" size={14} className="ml-auto mt-1 text-sub" />
+            </button>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
-  const body = { agent, subject: "wallet:7xKX…q2", venue: venue.toLowerCase(), token, side: side.toLowerCase(), size_sol: Number(size), signals: Object.fromEntries(signals.filter(([k]) => k).map(([k, v]) => [k, Number(v) || v])), as_of: "Thu 2026-12-03 11:26 AM WAT (UTC+01:00)", time_honest: honest };
-  const json = JSON.stringify(body, null, 2);
-  const code =
-    lang === "cURL"
-      ? `curl -X POST "${API_BASE}/v1/check" \\\n  -H "Authorization: Bearer $PRIOR_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '${json.replace(/\n/g, "\n  ")}'`
-      : lang === "Python"
-        ? `from prior import Prior\nprior = Prior()\n\ndecision = prior.check(**${json})`
-        : lang === "TypeScript"
-          ? `import { Prior } from "@prior/sdk";\nconst prior = new Prior();\n\nconst decision = await prior.check(${json});`
-          : `prior_check(${json})`;
-  const run = () => (setState("run"), setTimeout(() => setState("done"), 700));
+function TurnView({ turn, last, onRetry, onOpen }: { turn: Turn; last: boolean; onRetry: () => void; onOpen: (kind: "rule" | "case", id: string) => void }) {
+  const s = turn.state;
+  return (
+    <li>
+      <div className="flex justify-end">
+        <p className="max-w-[85%] rounded-xl rounded-br-sm bg-soft px-3 py-2 text-[13px] leading-5 text-ink">{turn.said}</p>
+      </div>
+
+      <div className="mt-2.5" aria-live="polite" {...(last ? { role: "region", "aria-label": "Result" } : {})}>
+        {s.kind === "run" ? (
+          <p className="flex items-center gap-2 py-2 text-xs text-sub">
+            <span className="spin" /> Reading memory…
+          </p>
+        ) : s.kind === "error" ? (
+          <div role="alert" className="py-1">
+            <p className="text-xs leading-5 text-loss">{s.message}</p>
+            <button type="button" className="btn mt-2 h-7 px-2 text-[11px]" onClick={onRetry}>
+              Put this back in the composer
+            </button>
+          </div>
+        ) : (
+          <Outcome out={s.out} snapshot={turn.facts} asOf={turn.asOf} onOpen={onOpen} />
+        )}
+      </div>
+    </li>
+  );
+}
+
+function Outcome({ out, snapshot, asOf, onOpen }: { out: Result; snapshot: Facts; asOf: string; onOpen: (kind: "rule" | "case", id: string) => void }) {
+  const { r, ms, cold } = out;
+  const matched = r.rules.filter((x) => x.matched);
+  const coldMatched = cold?.r.rules.filter((x) => x.matched) ?? [];
+  const changed = cold ? (cold.r.decision_hint ?? null) !== (r.decision_hint ?? null) : false;
 
   return (
-    <Page>
-      <PageHeader title="Playground" sub="Send a request the way your agent would and watch Prior decide.">
-        <Tabs variant="sans" label="Protocol" value={mode} onChange={setMode} items={[{ id: "rest", label: "REST" }, { id: "mcp", label: "MCP" }]} />
-      </PageHeader>
-      <div className="grid grid-cols-2 items-start gap-6 max-[1100px]:grid-cols-1">
-        <section
-          className="card"
-          onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-              e.preventDefault();
-              run();
-            }
-          }}
-        >
-          <div className="card-hd">
-            <span className="card-t">Request</span>
-            <span className="ml-auto inline-flex h-8 items-center gap-2 rounded-md border border-ln px-2.5 font-mono text-xs text-ink">
-              pr_test_••••a91f <span className="chip font-sans">Test</span>
+    <>
+      <div className="flex items-center gap-3">
+        <p className="min-w-0 flex-1 truncate font-mono text-[10.5px] text-sub" title={snapshot.map(([k, v]) => `${k} ${v}`).join(" · ")}>
+          {snapshot.map(([k, v], i) => (
+            <span key={k}>
+              {i ? <span className="text-strong"> · </span> : null}
+              {k} <span className="text-ink">{v}</span>
             </span>
-          </div>
-          <div className="flex flex-col gap-4 p-4">
-            <div className="grid grid-cols-2 gap-x-4 gap-y-3 max-[640px]:grid-cols-1">
-              <Field label="Endpoint" wide>
-                <Select label="Endpoint" value={endpoint} onChange={setEndpoint} options={["POST /v1/check", "POST /v1/record", "GET /v1/recall", "POST /v1/rewind (as-of)", "GET /v1/rules/{id}"]} />
-              </Field>
-              <Field label="Agent">
-                <Select label="Agent" value={agent} onChange={setAgent} options={["trend-bot", "launch-scout", "copy-trader"]} />
-              </Field>
-              <Field label="Subject">
-                <input className="input is-m" defaultValue="wallet:7xKX…q2" />
-              </Field>
-              <Field label="Venue">
-                <Select label="Venue" value={venue} onChange={setVenue} options={["Jupiter", "Phoenix", "Pump.fun"]} />
-              </Field>
-              <Field label="Token">
-                <span className="relative">
-                  <Coin coin={token.toLowerCase()} className="pointer-events-none absolute top-[7px] left-2" />
-                  <select className="input cursor-pointer pl-8" value={token} aria-label="Token" onChange={(e) => setToken(e.target.value)}>
-                    {TOKENS.map((t) => (
-                      <option key={t}>{t}</option>
-                    ))}
-                  </select>
-                </span>
-              </Field>
-              <Field label="Side">
-                <Select label="Side" value={side} onChange={setSide} options={["Buy", "Sell"]} />
-              </Field>
-              <Field label="Size (SOL)">
-                <input className="input is-m" value={size} onChange={(e) => setSize(e.target.value)} inputMode="decimal" />
-              </Field>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-sub">Signals</span>
-              {signals.map(([k, v], i) => (
-                <div key={i} className="grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_32px] gap-1.5">
-                  <input className="input is-m" value={k} aria-label="Signal name" onChange={(e) => setSignals((s) => s.map((r, j) => (j === i ? [e.target.value, r[1]!] : r)))} />
-                  <input className="input is-m" value={v} aria-label="Signal value" onChange={(e) => setSignals((s) => s.map((r, j) => (j === i ? [r[0]!, e.target.value] : r)))} />
-                  <button type="button" className="more size-8" aria-label={`Remove ${k}`} onClick={() => setSignals((s) => s.filter((_, j) => j !== i))}>
-                    <Icon name="close" size={14} />
-                  </button>
-                </div>
-              ))}
-              <button type="button" className="h-7 self-start rounded-md px-1.5 text-xs font-medium text-sub hover:bg-soft hover:text-ink" onClick={() => setSignals((s) => [...s, ["", ""]])}>
-                + Add signal
-              </button>
-            </div>
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-medium text-sub">As of</span>
-              <div className="flex flex-wrap items-center gap-3">
-                <input className="input is-m flex-[1_1_200px]" defaultValue="3 Dec 2026, 11:26 WAT" aria-label="As of" />
-                <Switch checked={honest} onChange={setHonest}>
-                  Time-honest
-                </Switch>
-              </div>
-              <p className="text-xs text-sub">{honest ? "Prior hides every note, outcome and rule version written after 3 Dec 11:26 WAT." : "Time-honest is off: later notes can leak into this answer."}</p>
-            </div>
-            <div className="overflow-hidden rounded-[10px] border border-ln">
-              <div className="flex items-center gap-1 border-b border-ln bg-raise pr-1.5 pl-1">
-                <div role="tablist" aria-label="Language" className="flex flex-wrap gap-0.5">
-                  {LANGS.map((l) => (
-                    <button key={l} type="button" role="tab" aria-selected={lang === l} onClick={() => setLang(l)} className="-mb-px h-9 border-b-2 border-transparent px-2.5 text-xs font-medium text-sub hover:text-ink aria-selected:border-ink aria-selected:text-ink">
-                      {l}
-                    </button>
-                  ))}
-                </div>
-                <CopyButton text={code} className="ml-auto h-[26px]" />
-              </div>
-              <pre className="m-0 max-h-[340px] overflow-auto bg-raise px-3.5 py-3 font-mono text-xs leading-[18px] text-ink">{code}</pre>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button type="button" className="btn btn-ink h-9 px-3.5" onClick={run}>
-                Run <span className="font-mono text-xs opacity-70">⌘↵</span>
-              </button>
-              <button type="button" className="btn h-9 px-3.5" onClick={() => setState("idle")}>
-                Reset
-              </button>
-            </div>
-          </div>
-        </section>
-        <section className="card min-h-[280px]" aria-live="polite" aria-label="Result">
-          {state === "idle" ? (
-            <div className="flex min-h-[280px] flex-col items-center justify-center gap-3 p-6 text-center text-sub">
-              <p>Run a check to see what Prior remembers.</p>
-              <button type="button" onClick={run} className="inline-flex h-8 items-center gap-2 rounded-full border border-ln pr-3 pl-2 text-xs font-medium text-ink hover:border-strong">
-                <Coin coin="moodeng" />
-                Try MOODENG buy
-              </button>
-            </div>
-          ) : state === "run" ? (
-            <div className="flex min-h-[280px] items-center justify-center gap-2 text-sub">
-              <span className="spin" />
-              Checking {token} against memory as of 11:26 WAT…
-            </div>
-          ) : (
-            <div className="flex flex-col gap-4 p-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex h-8 items-center rounded-full bg-loss-bg px-3.5 font-mono text-sm text-loss">SKIP</span>
-                <span className="font-mono text-xs text-sub">200 OK · 46 ms</span>
-              </div>
-              <p className="text-[15px] leading-[22px] font-medium tracking-[-0.2px] text-ink">R-14 skips {token}: the top 10 holders own 41%, over its 30% limit.</p>
-              <div>
-                <h3 className="mb-1.5 text-xs font-medium text-sub">Rules that fired</h3>
-                <div className="overflow-hidden rounded-lg border border-ln">
-                  <button type="button" onClick={() => openPanel("rule", "R-14")} className="flex w-full items-start gap-2.5 px-3 py-2.5 text-left hover:bg-raise">
-                    <span className="chip">R-14</span>
-                    <span className="flex-1">Skips launches where the top 10 holders own more than 30%</span>
-                    <Badge tone="live">Active</Badge>
-                  </button>
-                  <button type="button" onClick={() => openPanel("rule", "P-02")} className="flex w-full items-start gap-2.5 border-t border-ln px-3 py-2.5 text-left hover:bg-raise">
-                    <span className="chip">P-02</span>
-                    <span className="flex-1">Buys small on clean launches under 20 minutes old</span>
-                    <span className="text-xs text-sub">not matched · age 6h</span>
-                  </button>
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono text-xs text-ink">trace_c41a09</span>
-                <button type="button" className="btn h-[26px]" onClick={() => openPanel("case", "case_8f3a21")}>
-                  Open similar case
-                </button>
-              </div>
-            </div>
-          )}
-        </section>
+          ))}
+          {snapshot.length > 4 ? <span className="text-strong"> · +{snapshot.length - 4}</span> : null}
+        </p>
+        <CopyId id={r.trace_id} className="shrink-0 text-[10px] text-sub" />
       </div>
-    </Page>
+
+      <div className="mt-3 grid items-stretch gap-x-8 gap-y-5 min-[720px]:grid-cols-2">
+        <Side
+          label="With memory"
+          meta={`200 OK · ${ms} ms`}
+          when={asOf ? `as of ${stamp(asOf)}` : undefined}
+          decision={r.decision_hint}
+          matched={matched.length}
+          checked={r.rules.length}
+          rules={matched}
+          onOpen={onOpen}
+          empty="no memory to read"
+        />
+        <Side
+          label="Without memory"
+          meta={cold ? `${cold.ms} ms` : "not run"}
+          when={cold ? `as of ${stamp(cold.asOf)}` : undefined}
+          decision={cold?.r.decision_hint ?? null}
+          matched={coldMatched.length}
+          checked={cold?.r.rules.length ?? 0}
+          rules={coldMatched}
+          onOpen={onOpen}
+          empty="no rule learned yet"
+          note={cold ? undefined : "Turn on Compare without memory in the composer to answer this same snapshot at a cutoff before these rules were learned."}
+        />
+      </div>
+
+      {cold ? (
+        <p className="mt-4 text-[11.5px] leading-4 text-sub">
+          {changed
+            ? `Memory changed the call: ${cold.r.decision_hint ?? "no hint"} without it, ${r.decision_hint ?? "no hint"} with it.`
+            : `Same call either way: ${matched.length} rule${matched.length === 1 ? "" : "s"} matched now, ${coldMatched.length} at the earlier cutoff.`}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function Side({
+  label,
+  meta,
+  when,
+  decision,
+  matched,
+  checked,
+  rules,
+  onOpen,
+  empty,
+  note,
+}: {
+  label: string;
+  meta: string;
+  when?: string;
+  decision: string | null;
+  matched: number;
+  checked: number;
+  rules: ApiRecall["rules"];
+  onOpen: (kind: "rule" | "case", id: string) => void;
+  empty?: string;
+  note?: string;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="shrink-0 text-[10px] font-medium tracking-wide whitespace-nowrap text-sub uppercase">{label}</span>
+        <span className="shrink-0 font-mono text-[10px] whitespace-nowrap text-sub">{meta}</span>
+      </div>
+      <span className="mt-0.5 block min-h-3 font-mono text-[10px] text-sub">{when ?? ""}</span>
+
+      {note ? (
+        <p className="mt-2 text-[11px] leading-4 text-sub">{note}</p>
+      ) : (
+        <div className="mt-2 flex min-h-6 items-center gap-2">
+          <span className={`inline-flex h-6 items-center rounded-full px-2.5 font-mono text-[11px] uppercase ${decision === "skip" ? "bg-loss-bg text-loss" : decision === "proceed" ? "bg-win-bg text-win" : decision ? "bg-soft text-ink" : "bg-soft text-sub"}`}>
+            {decision ?? "no hint"}
+          </span>
+          <span className="truncate text-[11px] text-sub">
+            {matched ? `${matched} of ${checked} rule${checked === 1 ? "" : "s"} matched` : checked ? `no rule matched · ${checked} checked` : empty}
+          </span>
+        </div>
+      )}
+
+      {rules.length ? (
+        <div className="mt-2 space-y-px">
+          {rules.slice(0, 4).map((x) => (
+            <button key={x.id} type="button" title={x.text} onClick={() => onOpen("rule", x.handle)} className="block w-full rounded-md px-1 py-1 text-left hover:bg-raise">
+              <span className="block truncate font-mono text-[10.5px] text-ink">{x.handle}</span>
+              <span className="block truncate font-mono text-[10px] text-sub">{conditionText(x.condition)}</span>
+            </button>
+          ))}
+          {rules.length > 4 ? <span className="px-1 font-mono text-[10px] text-sub">+{rules.length - 4} more</span> : null}
+        </div>
+      ) : null}
+    </div>
   );
 }

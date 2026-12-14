@@ -38,6 +38,7 @@ const RULES: Rule[] = [
   { method: "GET", pattern: p("/v1/rules"), fresh: 15 },
   { method: "GET", pattern: p("/v1/rules/:id"), fresh: 15 },
   { method: "GET", pattern: p("/v1/memory"), fresh: 15 },
+  { method: "GET", pattern: p("/v1/memory/graph"), fresh: 15 },
   { method: "GET", pattern: p("/v1/subjects"), fresh: 30 },
   { method: "GET", pattern: p("/v1/subjects/:id"), fresh: 30 },
   { method: "GET", pattern: p("/v1/evals/published"), fresh: 60 },

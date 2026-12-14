@@ -5,7 +5,8 @@ import { mapEval, parseEval } from "@/lib/api/map/evals";
 import { mapHealth, parseHealth } from "@/lib/api/map/health";
 import { lastUsedByKey, mapKey, mapUsage, parseKeyPage, parseUsagePage } from "@/lib/api/map/keys";
 import { mapOverview, parseOverview } from "@/lib/api/map/overview";
-import { mapGraph, mapRule, parseRulePage, ruleIndex } from "@/lib/api/map/rules";
+import { mapRule, parseRulePage, ruleIndex } from "@/lib/api/map/rules";
+import { mapMemoryGraph, parseMemoryGraph } from "@/lib/api/map/memory-graph";
 import { mapSubject, parseSubjectPage } from "@/lib/api/map/subjects";
 import { mapWhoAmI, parseWhoAmI } from "@/lib/api/map/whoami";
 import { RecallSchema } from "@/lib/api/schemas";
@@ -246,10 +247,36 @@ describe("rules and memory graph", () => {
     expect(r.holdout).toEqual({ n: 40, excess: null });
   });
 
-  it("indexes rule versions for recall lookups and draws a graph", () => {
+  it("indexes rule versions for recall lookups", () => {
     for (const v of rules[0]!.versions) expect(index.byVersion.get(v.id)?.handle).toBe(rules[0]!.handle);
-    const g = mapGraph(rules, new Map(summary.items.map((c) => [c.id, c])));
-    expect(g.nodes.some((n) => n.id === rules[0]!.handle)).toBe(true);
+  });
+
+  it("draws the graph the API built for one as_of, day by day", () => {
+    const raw = parseMemoryGraph(fixture("memory-graph"));
+    const g = mapMemoryGraph(raw);
+    expect(g.nodes.map((n) => n.id)).toEqual(raw.nodes.map((n) => n.id));
+    expect(g.counts).toEqual(raw.counts);
+    expect(g.truncated).toBe(false);
+    expect(g.asOf).toBe(raw.as_of);
+    const rule = g.nodes.find((n) => n.id === "R-1")!;
+    expect(rule.type).toBe("rule");
+    expect(rule.day).toBeCloseTo(8.54, 2); // 29 Nov 12:00 UTC, 8.54 days after the window opens on 21 Nov 00:00 WAT
+    expect(rule.open).toBe("rule");
+    expect(rule.knownAt).toBe("2026-11-29T12:00:00Z");
+    const signal = g.nodes.find((n) => n.id === "signal:top10_holders_pct")!;
+    expect(signal.type).toBe("hub"); // the console draws a signal as a hub
+    expect(signal.slot).toBe(1);
+    expect(signal.day).toBe(-1); // a signal has no birth day to fade against
+    const outcome = g.nodes.find((n) => n.id === "outcome:case_a")!;
+    expect(outcome.type).toBe("outcome");
+    expect(outcome.state).toBe("win");
+    expect(outcome.refId).toBe("case_a"); // the ring opens the case that settled
+  });
+
+  it("drops an edge the API drew to a node it left out of the picture", () => {
+    const raw = parseMemoryGraph(fixture("memory-graph"));
+    const g = mapMemoryGraph({ ...raw, edges: [...raw.edges, { a: "case_a", b: "case_gone", kind: "used" }] });
+    expect(g.edges.map((e) => [e.a, e.b, e.kind])).toEqual(raw.edges.map((e) => [e.a, e.b, e.kind]));
   });
 });
 

@@ -236,7 +236,7 @@ function ActivityCard({ b, m, rules, checkbacks }: { b: Bundle; m: OverviewModel
     try {
       await priorClient(`/v1/rules/${encodeURIComponent(r.id)}/${verb}`, { method: "POST", body: {} });
       setDecided((d) => ({ ...d, [r.id]: verb === "approve" ? "Approved, now active" : "Denied" }));
-      await mutate((k) => typeof k === "string" && (k.startsWith("rules|") || k.startsWith("overview|")));
+      await mutate((k) => typeof k === "string" && (k.startsWith("rules|") || k.startsWith("overview|") || k.startsWith("memoryGraph|")));
     } catch (e) {
       setDecided((d) => ({ ...d, [r.id]: e instanceof PriorApiError ? e.plain : "That did not go through" }));
     } finally {

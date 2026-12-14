@@ -22,3 +22,5 @@ export const API_BASE = process.env.NEXT_PUBLIC_PRIOR_API_URL?.replace(/\/+$/, "
 export const PAGE_LIMIT = 200;
 /** Client-side cap while the API has no sort order or server-side search: at most this many rows per list. */
 export const LIST_CAP = 2000;
+/** How many cases the memory graph asks for: the newest ones, plus the older evidence a live rule still cites. */
+export const GRAPH_CASE_LIMIT = 90;

@@ -5,8 +5,10 @@ import type { Case, Decision, Outcome, Rule, SignalHub } from "@/lib/types";
 
 /** Memory graph: signal hubs, rules, playbooks and the cases that are their evidence. */
 
-export type GNodeType = "hub" | "rule" | "playbook" | "case";
-export type GState = "review" | "checking" | "active" | "paused" | "settled";
+export type GNodeType = "hub" | "rule" | "playbook" | "case" | "outcome";
+export type GState = "review" | "checking" | "active" | "paused" | "settled" | "win" | "loss";
+/** What clicking a node opens: the rule's lineage, the case's slide-over, or nothing (a signal). */
+export type GOpen = "rule" | "case" | "none";
 
 export interface GNode {
   id: string;
@@ -29,12 +31,18 @@ export interface GNode {
   coin?: string;
   rule?: Rule;
   caseRef?: Case;
+  /** ISO instant the memory became knowable; the live graph's day is read from it. */
+  knownAt?: string;
+  /** The record a click opens when it is not the node's own id (an outcome opens its case). */
+  refId?: string;
+  /** What a click opens, when the source says. Absent means "whatever the node type implies". */
+  open?: GOpen;
 }
 
 export interface GEdge {
   a: string;
   b: string;
-  kind: "signal" | "supports" | "contradicts" | "conflict";
+  kind: "signal" | "supports" | "contradicts" | "conflict" | "used" | "settled";
 }
 
 export const HUBS: SignalHub[] = ["Holders", "Liquidity", "Deployer", "Age + volume", "Market regime"];
@@ -113,6 +121,16 @@ function buildGraph() {
       day, evidence: 1, state: c.needsReview ? "review" : c.state === "checking_back" ? "checking" : "settled",
     });
     edges.push({ a: c.id, b: ruleId, kind: supports ? "supports" : "contradicts" });
+    if (c.outcome !== "Checking back") {
+      const won = c.outcome === "Win" || c.outcome === "Dump avoided";
+      nodes.push({
+        id: `outcome:${c.id}`, type: "outcome", label: c.outcome, refId: c.id, open: "case",
+        plain: `${res}. Settles what ${ruleId} read in this case.`,
+        dev: `${c.id} · ${c.outcome.toLowerCase()}${c.pnlUsd != null ? ` · pnl_usd=${c.pnlUsd}` : ""}`,
+        day, evidence: 1, state: won ? "win" : "loss",
+      });
+      edges.push({ a: `outcome:${c.id}`, b: c.id, kind: "settled" });
+    }
   };
 
   for (const c of [...CASES, ...EXTRA_CASES]) {

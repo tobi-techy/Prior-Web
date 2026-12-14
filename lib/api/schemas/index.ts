@@ -374,6 +374,29 @@ export const RuleSchema = z.object({
 });
 export const RulePageSchema = pageOf(RuleSchema);
 
+/* GET /v1/memory/graph (prior/api/routes/memory.py memory_graph) */
+export const MemoryGraphNodeSchema = z.object({
+  id: z.string(),
+  type: z.enum(["signal", "rule", "playbook", "case", "outcome"]),
+  label: z.string(),
+  state: z.enum(["review", "checking", "active", "paused", "settled", "win", "loss"]),
+  plain: z.string(),
+  dev: z.string(),
+  evidence: num,
+  hub: z.string().nullable().optional(),
+  scope: z.enum(["Personal", "Agent"]).optional(),
+  known_at: ts,
+  open: z.enum(["rule", "case", "none"]),
+});
+export const MemoryGraphEdgeSchema = z.object({ a: z.string(), b: z.string(), kind: z.enum(["signal", "supports", "contradicts", "used", "settled"]) });
+export const MemoryGraphSchema = z.object({
+  as_of: ts,
+  nodes: z.array(MemoryGraphNodeSchema),
+  edges: z.array(MemoryGraphEdgeSchema),
+  counts: z.object({ rules: num, cases: num, outcomes: num }),
+  truncated: z.boolean(),
+});
+
 /* /subjects */
 export const SubjectSchema = z.object({
   id: z.string(),
@@ -494,6 +517,9 @@ export type ApiWindowQuality = z.infer<typeof WindowQualitySchema>;
 export type ApiCheckBack = z.infer<typeof CheckBackSchema>;
 export type ApiOverview = z.infer<typeof OverviewSchema>;
 export type ApiRule = z.infer<typeof RuleSchema>;
+export type ApiMemoryGraphNode = z.infer<typeof MemoryGraphNodeSchema>;
+export type ApiMemoryGraphEdge = z.infer<typeof MemoryGraphEdgeSchema>;
+export type ApiMemoryGraph = z.infer<typeof MemoryGraphSchema>;
 export type ApiSubject = z.infer<typeof SubjectSchema>;
 export type ApiEval = z.infer<typeof EvalSchema>;
 export type ApiKeyRow = z.infer<typeof KeySchema>;

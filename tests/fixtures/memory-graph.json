@@ -1,0 +1,97 @@
+{
+  "as_of": "2026-12-01T12:00:00Z",
+  "nodes": [
+    {
+      "id": "signal:top10_holders_pct",
+      "type": "signal",
+      "label": "top10_holders_pct",
+      "state": "active",
+      "plain": "top10 holders pct: read by 1 rule.",
+      "dev": "top10_holders_pct",
+      "evidence": 1,
+      "hub": "top10_holders_pct",
+      "known_at": "2026-11-29T12:00:00Z",
+      "open": "none"
+    },
+    {
+      "id": "R-1",
+      "type": "rule",
+      "label": "R-1",
+      "state": "active",
+      "plain": "Synthetic skip rule.",
+      "dev": "R-1 v1 · top10_holders_pct > 60 → skip",
+      "evidence": 1,
+      "hub": "top10_holders_pct",
+      "scope": "Agent",
+      "known_at": "2026-11-29T12:00:00Z",
+      "open": "rule"
+    },
+    {
+      "id": "case_c",
+      "type": "case",
+      "label": "$NOVA",
+      "state": "checking",
+      "plain": "bought $NOVA on 2026-12-01T00:00:00Z. Still checking back.",
+      "dev": "case_c · buy · pending",
+      "evidence": 1,
+      "known_at": "2026-12-01T00:00:00Z",
+      "open": "case"
+    },
+    {
+      "id": "case_b",
+      "type": "case",
+      "label": "$NOVA",
+      "state": "checking",
+      "plain": "bought $NOVA on 2026-11-30T12:00:00Z. Still checking back.",
+      "dev": "case_b · buy · pending",
+      "evidence": 1,
+      "known_at": "2026-11-30T12:00:00Z",
+      "open": "case"
+    },
+    {
+      "id": "case_a",
+      "type": "case",
+      "label": "$NOVA",
+      "state": "settled",
+      "plain": "skipped $NOVA on 2026-11-28T12:00:00Z. Dump avoided",
+      "dev": "case_a · skip · dump_avoided",
+      "evidence": 1,
+      "known_at": "2026-11-28T12:00:00Z",
+      "open": "case"
+    },
+    {
+      "id": "outcome:case_a",
+      "type": "outcome",
+      "label": "Dump avoided",
+      "state": "win",
+      "plain": "Dump avoided",
+      "dev": "case_a · dump_avoided",
+      "evidence": 1,
+      "known_at": "2026-11-29T12:00:00Z",
+      "open": "case"
+    }
+  ],
+  "edges": [
+    {
+      "a": "signal:top10_holders_pct",
+      "b": "R-1",
+      "kind": "signal"
+    },
+    {
+      "a": "outcome:case_a",
+      "b": "case_a",
+      "kind": "settled"
+    },
+    {
+      "a": "case_a",
+      "b": "R-1",
+      "kind": "supports"
+    }
+  ],
+  "counts": {
+    "rules": 1,
+    "cases": 3,
+    "outcomes": 1
+  },
+  "truncated": false
+}

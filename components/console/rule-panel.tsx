@@ -130,7 +130,7 @@ export function RulePanel({ rule, open, onClose, onOpenCase }: { rule: Rule | nu
     setToast(verb === "approve" ? "Approving…" : "Pausing…");
     try {
       await priorClient(`/v1/rules/${encodeURIComponent(rule.id)}/${verb}`, { method: "POST", body: {} });
-      await mutate((k) => typeof k === "string" && (k.startsWith("rules|") || k.startsWith("overview|")));
+      await mutate((k) => typeof k === "string" && (k.startsWith("rules|") || k.startsWith("overview|") || k.startsWith("memoryGraph|")));
       setToast(verb === "approve" ? `${rule.id} approved. A new current version is in the record.` : `${rule.id} paused. It stops firing until a new version is approved.`);
     } catch (e) {
       setToast(e instanceof PriorApiError ? e.plain : "That did not go through.");

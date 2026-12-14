@@ -16,6 +16,12 @@ export function asOfToDay(asOf: string): number {
   return Number.isNaN(t) ? SPAN_DAYS : Math.max(0, Math.min(SPAN_DAYS, (t - START) / DAY));
 }
 
+/** Days since 21 Nov 00:00 WAT for an ISO instant the API sent, clamped to the window. */
+export function isoToDay(iso: string): number {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? SPAN_DAYS : Math.max(0, Math.min(SPAN_DAYS, (t - START) / DAY));
+}
+
 /** WAT wall-clock parts for a day offset. */
 function parts(day: number) {
   const d = new Date(START + day * DAY + 3_600_000); // shift to WAT, then read as UTC

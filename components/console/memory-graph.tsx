@@ -1,627 +1,734 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { Term } from "@/components/ui/term";
-import { asOfToDay, dayLabel, dayShort, dayToAsOf, SPAN_DAYS } from "@/lib/as-of";
-import { GRAPH_EDGES, GRAPH_NODES, type GEdge, type GNode, type GNodeType } from "@/lib/data/graph";
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { GRAPH_CASE_LIMIT } from "@/lib/api/config";
+import { asOfToDay, dayLabel, dayToAsOf, SPAN_DAYS } from "@/lib/as-of";
+import { GRAPH_EDGES, GRAPH_NODES, type GEdge, type GNode, type GState } from "@/lib/data/graph";
+import { Dropdown } from "./dropdown";
 import { useConsole } from "@/lib/state/console-context";
 import { useViewMode } from "@/lib/view-mode";
 
-/* ---------- layout: a small deterministic force simulation, run once ---------- */
+/* ---------- time ---------- */
 
-interface P {
-  n: GNode;
+const DAY_MS = 86_400_000;
+const DAY_BASE = Date.parse("2026-11-21T00:00:00+01:00");
+const WAT = "Africa/Lagos";
+const dayFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: WAT });
+const hourFmt = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: WAT });
+const shortStamp = (ms: number) => dayFmt.format(ms);
+const longStamp = (ms: number) => `${hourFmt.format(ms)} WAT`;
+
+/** The instant a node became knowable. Live nodes carry it; the sample's nodes carry a day offset. */
+const at = (n: GNode) => {
+  const t = n.knownAt ? Date.parse(n.knownAt) : NaN;
+  return Number.isNaN(t) ? DAY_BASE + Math.max(0, n.day) * DAY_MS : t;
+};
+
+/* ---------- what the graph is made of ---------- */
+
+/** How a case sits against the rule that read it: for it, or against it. */
+type Side = "for" | "against";
+
+interface Dot {
+  node: GNode;
+  at: number;
+  side: Side;
+  outcome?: GNode;
+}
+
+interface Hub {
+  node: GNode;
+  signals: GNode[];
+  dots: Dot[];
+  older: number;
+}
+
+interface Picture {
+  hubs: Hub[];
+  loose: { dots: Dot[]; older: number };
+}
+
+const HUB_CAP = 120;
+const LOOSE_CAP = 90;
+
+const STATE_WORD: Record<GState, string> = { review: "Proposed", checking: "Checking back", active: "Active", paused: "Paused", settled: "Settled", win: "Won", loss: "Lost" };
+const RANK: Record<string, number> = { review: 0, checking: 1, active: 2, paused: 3, settled: 4, win: 4, loss: 4 };
+
+/** Long floats from a condition read as noise in a small label; keep the meaning, drop the digits. */
+const tidy = (text: string) =>
+  text
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/\d+\.\d{3,}/g, (m) => Number(m).toLocaleString("en-US", { maximumFractionDigits: 2 }))
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** SVG text has no ellipsis, so a label is cut to the room it has. */
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
+
+const millions = (text: string) =>
+  text.replace(/\d[\d,]{6,}(\.\d+)?/g, (m) => {
+    const v = Number(m.replace(/,/g, ""));
+    if (!Number.isFinite(v)) return m;
+    if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+    if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+    return m;
+  });
+
+/** A rule named by what it does: the state word and the evidence sentence carry no meaning in a label. */
+const shortRule = (text: string) =>
+  clip(
+    millions(
+      tidy(text)
+        .replace(/^(proposed|active|paused|checking back|settled|watching)\s+/i, "")
+        .replace(/\bevidence:.*$/i, "")
+        .replace(/\.?\s*(not |never )?promoted\.?$/i, "")
+        .trim(),
+    ),
+    42,
+  );
+
+const sideOf = (kinds: Set<string>, outcome?: GNode): Side => {
+  if (kinds.has("supports")) return "for";
+  if (kinds.has("contradicts")) return "against";
+  return outcome?.state === "loss" ? "against" : "for";
+};
+
+/**
+ * Read the graph into hubs: one per rule and playbook, each holding the signals it reads and the
+ * cases that are its evidence. Nothing here is a simulation — a case belongs to the hub whose rule
+ * read it, and it keeps its date, so the same memory always draws the same picture.
+ */
+function buildPicture(nodes: GNode[], edges: GEdge[]): Picture {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const outcomeOf = new Map<string, GNode>();
+  for (const n of nodes) if (n.type === "outcome" && n.refId) outcomeOf.set(n.refId, n);
+
+  const signalsOf = new Map<string, string[]>();
+  const rulesOf = new Map<string, string[]>();
+  const add = (m: Map<string, string[]>, k: string, v: string) => {
+    const list = m.get(k);
+    if (!list) m.set(k, [v]);
+    else if (!list.includes(v)) list.push(v);
+  };
+  for (const e of edges) {
+    if (e.kind !== "signal") continue;
+    const a = byId.get(e.a);
+    const b = byId.get(e.b);
+    if (!a || !b) continue;
+    const [sig, rule] = a.type === "hub" ? [a, b] : [b, a];
+    if (sig.type !== "hub" || (rule.type !== "rule" && rule.type !== "playbook")) continue;
+    add(signalsOf, rule.id, sig.id);
+    add(rulesOf, sig.id, rule.id);
+  }
+
+  // Which rule each case is evidence for, and in what way. The API writes a case's support against
+  // the signal it moved rather than the rule, so a support edge is credited to every rule reading it.
+  const links = new Map<string, Map<string, Set<string>>>();
+  const cited = new Set<string>();
+  const cite = (rule: string, id: string, kind: string) => {
+    cited.add(id);
+    const byCase = links.get(rule) ?? new Map<string, Set<string>>();
+    const kinds = byCase.get(id) ?? new Set<string>();
+    kinds.add(kind);
+    byCase.set(id, kinds);
+    links.set(rule, byCase);
+  };
+  for (const e of edges) {
+    if (e.kind !== "supports" && e.kind !== "contradicts" && e.kind !== "used") continue;
+    const a = byId.get(e.a);
+    const b = byId.get(e.b);
+    if (!a || !b) continue;
+    const c = a.type === "case" ? a : b.type === "case" ? b : null;
+    const t = c === a ? b : a;
+    if (!c) continue;
+    if (t.type === "rule" || t.type === "playbook") cite(t.id, c.id, e.kind);
+    else if (t.type === "hub") for (const r of rulesOf.get(t.id) ?? []) cite(r, c.id, e.kind);
+  }
+
+  const hubs: Hub[] = nodes
+    .filter((n) => n.type === "rule" || n.type === "playbook")
+    .map((node) => {
+      const dots: Dot[] = [];
+      for (const [caseId, kinds] of links.get(node.id) ?? []) {
+        const c = byId.get(caseId);
+        if (!c) continue;
+        dots.push({ node: c, at: at(c), side: sideOf(kinds, outcomeOf.get(caseId)), outcome: outcomeOf.get(caseId) });
+      }
+      dots.sort((a, b) => a.at - b.at || a.node.id.localeCompare(b.node.id));
+      return {
+        node,
+        signals: (signalsOf.get(node.id) ?? []).map((id) => byId.get(id)).filter((n): n is GNode => Boolean(n)),
+        dots,
+        older: Math.max(0, dots.length - HUB_CAP),
+      };
+    })
+    .sort((a, b) => (RANK[a.node.state] ?? 5) - (RANK[b.node.state] ?? 5) || b.node.evidence - a.node.evidence || a.node.id.localeCompare(b.node.id));
+
+  const looseAll = nodes.filter((n) => n.type === "case" && !cited.has(n.id)).sort((a, b) => at(a) - at(b));
+  const loose = looseAll
+    .slice(-LOOSE_CAP)
+    .map((c) => ({ node: c, at: at(c), side: "for" as Side, outcome: outcomeOf.get(c.id) }))
+    .sort((a, b) => a.at - b.at || a.node.id.localeCompare(b.node.id));
+
+  return { hubs, loose: { dots: loose, older: Math.max(0, looseAll.length - LOOSE_CAP) } };
+}
+
+/* ---------- layout ---------- */
+
+/** A ring is one day of settling: every case that settled that day sits on the same circle. */
+interface Ring {
+  day: number;
+  label: string;
+  r: number;
+  dots: { dot: Dot; angle: number }[];
+}
+
+interface Cluster {
+  key: string;
+  node?: GNode;
+  title: string;
+  sub: string;
+  signals: GNode[];
+  rings: Ring[];
+  radius: number;
   x: number;
   y: number;
-  vx: number;
-  vy: number;
-  r: number;
-  q: number;
-  deg: number;
+  scale: number;
 }
 
-const radius = (n: GNode) => (n.type === "hub" ? Math.max(30, n.label.length * 3.6 + 14) : n.type === "case" ? 3 : 4 + 1.6 * Math.sqrt(n.evidence));
+const DOT_R = 3.4;
+const RING_GAP = 13; // space between two dots on a ring
+const RING_STEP = 27; // space between one day and the next
+const R0 = 58; // first ring, clear of the hub square and its label
+const START = -90; // degrees: rings begin at twelve o'clock, each one leaving its gap at the top
 
-function layout(nodes: GNode[], edges: GEdge[]) {
-  let seed = 7;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  const byId = new Map<string, P>();
-  const ps: P[] = nodes.map((n) => {
-    const p: P = { n, x: 0, y: 0, vx: 0, vy: 0, r: radius(n), q: n.type === "hub" ? 520 : n.type === "case" ? 40 : 240, deg: 0 };
-    byId.set(n.id, p);
-    return p;
-  });
-  const hubs = ps.filter((p) => p.n.type === "hub");
-  hubs.forEach((h, i) => {
-    const a = (i / hubs.length) * Math.PI * 2 - Math.PI / 2;
-    h.x = Math.cos(a) * 320;
-    h.y = Math.sin(a) * 170;
-  });
-  const links = edges.map((e) => {
-    const a = byId.get(e.a)!;
-    const b = byId.get(e.b)!;
-    a.deg++;
-    b.deg++;
-    const L = e.kind === "signal" ? 70 + b.r : e.kind === "conflict" ? 220 : e.kind === "supports" ? 30 + b.r : 44 + b.r;
-    return { a, b, L, w: e.kind === "conflict" ? 0.04 : 0.4 };
-  });
-  for (const p of ps) {
-    if (p.n.type === "rule" || p.n.type === "playbook") {
-      const h = byId.get(`hub:${p.n.hub}`)!;
-      p.x = h.x * 1.4 + (rnd() - 0.5) * 60;
-      p.y = h.y * 1.4 + (rnd() - 0.5) * 60;
-    }
+function ringsOf(dots: Dot[]): Ring[] {
+  const days = new Map<number, Dot[]>();
+  for (const d of dots) {
+    const key = Math.floor(d.at / DAY_MS);
+    const list = days.get(key);
+    if (list) list.push(d);
+    else days.set(key, [d]);
   }
-  for (const l of links) {
-    if (l.a.n.type === "case") {
-      l.a.x = l.b.x + (rnd() - 0.5) * 50;
-      l.a.y = l.b.y + (rnd() - 0.5) * 50;
-    }
+  const rings: Ring[] = [];
+  let prev = R0 - RING_STEP;
+  for (const [day, list] of [...days.entries()].sort((a, b) => a[0] - b[0])) {
+    const n = list.length;
+    const r = Math.max(prev + RING_STEP, n > 1 ? (n * RING_GAP) / (2 * Math.PI) : 0, R0);
+    rings.push({
+      day,
+      label: shortStamp(day * DAY_MS + 12 * 3_600_000),
+      r,
+      dots: list.map((dot, i) => ({ dot, angle: START + 180 / n + (360 * i) / n })),
+    });
+    prev = r;
   }
-  let alpha = 1;
-  for (let it = 0; it < 360; it++) {
-    for (let i = 0; i < ps.length; i++) {
-      for (let j = i + 1; j < ps.length; j++) {
-        const a = ps[i]!;
-        const b = ps[j]!;
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const d2 = dx * dx + dy * dy || 0.01;
-        if (d2 < 250000) {
-          const w = alpha / d2;
-          a.vx -= dx * w * b.q;
-          a.vy -= dy * w * b.q;
-          b.vx += dx * w * a.q;
-          b.vy += dy * w * a.q;
-        }
-        const m = a.r + b.r + (a.n.type === "case" || b.n.type === "case" ? 4 : 18);
-        if (d2 < m * m) {
-          const d = Math.sqrt(d2);
-          const k = ((m - d) / d) * 0.35;
-          a.x -= dx * k;
-          a.y -= dy * k;
-          b.x += dx * k;
-          b.y += dy * k;
-        }
-      }
-    }
-    for (const l of links) {
-      const dx = l.b.x - l.a.x;
-      const dy = l.b.y - l.a.y;
-      const d = Math.sqrt(dx * dx + dy * dy) || 0.01;
-      const w = ((d - l.L) / d) * alpha * l.w;
-      const wa = l.b.deg / (l.a.deg + l.b.deg);
-      l.a.vx += dx * w * wa;
-      l.a.vy += dy * w * wa;
-      l.b.vx -= dx * w * (1 - wa);
-      l.b.vy -= dy * w * (1 - wa);
-    }
-    for (const p of ps) {
-      p.vx -= p.x * 0.012 * alpha;
-      p.vy -= p.y * 0.03 * alpha;
-      p.vx *= 0.6;
-      p.vy *= 0.6;
-      p.x += p.vx;
-      p.y += p.vy;
-    }
-    alpha = Math.max(0.02, alpha * 0.985);
-  }
-  const pos = new Map<string, { x: number; y: number; r: number }>();
-  for (const p of ps) pos.set(p.n.id, { x: p.x, y: p.y, r: p.r });
-  return pos;
+  return rings;
 }
 
-/** Layout and lookups for one graph. Pure, so the sample and live graphs share it. */
-function index(nodes: GNode[], edges: GEdge[]) {
-  const m = new Map<string, Set<string>>();
-  for (const e of edges) {
-    if (!m.has(e.a)) m.set(e.a, new Set());
-    if (!m.has(e.b)) m.set(e.b, new Set());
-    m.get(e.a)!.add(e.b);
-    m.get(e.b)!.add(e.a);
-  }
-  return { POS: layout(nodes, edges), NODE: new Map(nodes.map((n) => [n.id, n])), NEIGHBOURS: m };
+/**
+ * Place the clusters: one disc per rule, its cases on dated rings around the hub, newest outermost.
+ * The discs are packed into a grid and each one is scaled to the room it got, so the picture is the
+ * same on any screen and nothing is ever placed by chance.
+ */
+function layout(clusters: Omit<Cluster, "x" | "y" | "scale">[], w: number, h: number, inset = 0): Cluster[] {
+  const n = Math.max(1, clusters.length);
+  w = Math.max(240, w - inset);
+  const cols = n <= 2 ? n : n <= 4 ? 2 : Math.ceil(Math.sqrt(n));
+  const rows = Math.ceil(n / cols);
+  const cw = w / cols;
+  const ch = h / rows;
+  return clusters.map((c, i) => {
+    const row = Math.floor(i / cols);
+    const inRow = Math.min(cols, n - row * cols);
+    const lead = ((cols - inRow) * cw) / 2;
+    const room = Math.min(cw, ch) / 2 - 38;
+    const scale = Math.max(0.45, Math.min(1.22, room / Math.max(c.radius, 1)));
+    return { ...c, x: inset + lead + cw * ((i % cols) + 0.5), y: ch * (row + 0.5), scale };
+  });
 }
+
+/* ---------- swatches ---------- */
+
+const caseFill = (dot: Dot) => (dot.node.state === "checking" ? "var(--b)" : "var(--sub)");
+const caseRing = (dot: Dot) => (dot.outcome?.state === "win" ? "var(--g)" : dot.outcome?.state === "loss" ? "var(--r)" : null);
+const stateColor = (state: GState) => (state === "review" ? "var(--p)" : state === "checking" ? "var(--b)" : state === "paused" ? "var(--sub)" : "var(--ink)");
+
+/* ---------- the graph ---------- */
 
 const SAMPLE_GRAPH = { nodes: GRAPH_NODES, edges: GRAPH_EDGES };
 
-/* ---------- view ---------- */
+type Filter = { rule: boolean; playbook: boolean; case: boolean };
 
-const MIN_K = 0.25;
-const MAX_K = 4;
-const clampK = (k: number) => Math.max(MIN_K, Math.min(MAX_K, k));
-type TypeFilter = Record<GNodeType, boolean>;
-const TYPE_LABEL: [GNodeType, string][] = [
-  ["hub", "Signals"],
+const FIELDS: [keyof Filter, string][] = [
   ["rule", "Rules"],
   ["playbook", "Playbooks"],
   ["case", "Cases"],
 ];
 
-const fill = (n: GNode) =>
-  n.state === "review" ? "var(--p)" : n.state === "checking" ? "var(--b)" : n.state === "paused" ? "var(--bg)" : n.type === "case" ? "var(--sub)" : "var(--ink)";
-
-/** In the sample graph, R-14's label follows the as-of date, so you can watch its limit tighten. Live labels are the API's. */
-function labelFor(n: GNode, day: number, sample: boolean) {
-  if (!sample || n.id !== "R-14") return n.label;
-  return day < 8.58 ? "R-14 v1 >60%" : day < 10.38 ? "R-14 v2 >45%" : "R-14 v3 >30%";
-}
-
-function Swatch({ type }: { type: GNodeType }) {
-  if (type === "hub") return <i className="size-2.5 rounded-full border border-d1" />;
-  if (type === "playbook") return <i className="size-2 rounded-[2px] bg-ink" />;
-  if (type === "case") return <i className="size-[5px] rounded-full bg-sub" />;
-  return <i className="size-2 rounded-full bg-ink" />;
-}
+/** Presets for a live graph: the API is asked for a new cutoff, so the choice is a real request. */
+const watAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000 + 3_600_000).toISOString().slice(0, 13) + ":00";
+const LIVE_PRESETS = [
+  { id: "", label: "Now" },
+  { id: watAgo(24), label: "24 hours ago" },
+  { id: watAgo(24 * 7), label: "7 days ago" },
+  { id: watAgo(24 * 30), label: "30 days ago" },
+];
 
 /**
- * Interactive memory graph. Signal hubs, rules, playbooks and the cases behind them.
- * Wheel or pinch to zoom around the cursor, drag to pan, hover to see a node's neighbours,
- * click to open it. The scrubber below shows memory as it was on any day.
+ * The memory graph. Every rule and playbook is a hub with the cases it read around it, one ring per
+ * day those cases settled and the newest ring on the outside. The thin lines are the reads: solid
+ * when the case agreed with the rule, dashed when it counted against it, ringed green or red for how
+ * the case turned out. Time runs outward, so a cutoff simply stops drawing rings — nothing is ever
+ * shown that the as-of had not learned yet.
  */
-export function MemoryGraph({ onOpen, graph = SAMPLE_GRAPH, timeline = true }: { onOpen: (kind: "rule" | "case", id: string) => void; graph?: { nodes: GNode[]; edges: GEdge[] }; timeline?: boolean }) {
-  const GRAPH_NODES = graph.nodes;
-  const GRAPH_EDGES = graph.edges;
-  const { POS, NODE, NEIGHBOURS } = useMemo(() => index(graph.nodes, graph.edges), [graph]);
-  const { asOf, setAsOf } = useConsole();
+export function MemoryGraph({
+  onOpen,
+  graph = SAMPLE_GRAPH,
+  timeline = true,
+  note,
+  asOf,
+}: {
+  onOpen: (kind: "rule" | "case", id: string) => void;
+  graph?: { nodes: GNode[]; edges: GEdge[] };
+  /** False for a live graph: the as-of control then asks the API for another cutoff. */
+  timeline?: boolean;
+  /** A line under the graph, for what the API had to leave out. */
+  note?: string;
+  /** The cutoff the API answered at, as an ISO instant. */
+  asOf?: string;
+}) {
+  const { asOf: consoleAsOf, setAsOf } = useConsole();
   const { dev } = useViewMode();
-  const wrap = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
-  const [view, setView] = useState({ k: 1, x: 0, y: 0 });
-  const [hover, setHover] = useState<{ id: string; mx: number; my: number } | null>(null);
-  const [pinned, setPinned] = useState<string | null>(null);
-  const [types, setTypes] = useState<TypeFilter>({ hub: true, rule: true, playbook: true, case: true });
+  const picture = useMemo(() => buildPicture(graph.nodes, graph.edges), [graph]);
+  const [field, setField] = useState<Filter>({ rule: true, playbook: true, case: true });
   const [q, setQ] = useState("");
-  const [day, setDay] = useState(() => (timeline ? asOfToDay(asOf) : SPAN_DAYS));
-  const [panning, setPanning] = useState(false);
-  const drag = useRef<{ x: number; y: number; vx: number; vy: number; moved: boolean; id: string | null } | null>(null);
-  const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const pinch = useRef<{ d: number; k: number } | null>(null);
-  const fitted = useRef(false);
+  const [legend, setLegend] = useState(true);
+  const [hover, setHover] = useState<{ lines: string[]; mono: string; x: number; y: number } | null>(null);
+  const [box, setBox] = useState({ w: 960, h: 620 });
+  const wrap = useRef<HTMLDivElement>(null);
 
-  // Follow the console's As-of when it changes elsewhere (top bar presets).
-  useEffect(() => {
-    if (timeline) setDay(asOfToDay(asOf));
-  }, [asOf, timeline]);
-
-  const match = useMemo(() => {
-    const s = q.trim().toLowerCase().replace(/^\$/, "");
-    if (!s) return null;
-    return new Set(GRAPH_NODES.filter((n) => n.id.toLowerCase().includes(s) || n.label.toLowerCase().includes(s) || n.plain.toLowerCase().includes(s)).map((n) => n.id));
-  }, [q, GRAPH_NODES]);
-
-  const visible = useCallback((n: GNode) => types[n.type] && (n.type !== "hub" ? n.day <= day : true), [types, day]);
-
-  const fit = useCallback(
-    (only?: Set<string> | null) => {
-      if (!size.w || !size.h) return;
-      let x0 = Infinity;
-      let y0 = Infinity;
-      let x1 = -Infinity;
-      let y1 = -Infinity;
-      for (const n of GRAPH_NODES) {
-        if (only ? !only.has(n.id) : !visible(n)) continue;
-        const p = POS.get(n.id)!;
-        x0 = Math.min(x0, p.x - p.r);
-        y0 = Math.min(y0, p.y - p.r);
-        x1 = Math.max(x1, p.x + p.r + (n.type === "case" ? 0 : 56));
-        y1 = Math.max(y1, p.y + p.r);
-      }
-      if (!Number.isFinite(x0)) return;
-      const padX = 48;
-      const padTop = 92;
-      const padBottom = 60;
-      const k = clampK(Math.min((size.w - padX * 2) / Math.max(1, x1 - x0), (size.h - padTop - padBottom) / Math.max(1, y1 - y0), only ? 1.6 : 1.4));
-      setView({ k, x: size.w / 2 - ((x0 + x1) / 2) * k, y: padTop + (size.h - padTop - padBottom) / 2 - ((y0 + y1) / 2) * k });
-    },
-    [size, visible, GRAPH_NODES, POS],
-  );
-
+  // The rings are drawn in pixels, so the canvas needs the room it actually got.
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
-    const ro = new ResizeObserver(([e]) => {
-      if (!e) return;
-      setSize({ w: e.contentRect.width, h: e.contentRect.height });
-    });
+    const ro = new ResizeObserver(([e]) => e && setBox({ w: Math.max(320, e.contentRect.width), h: Math.max(280, e.contentRect.height) }));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
 
-  useEffect(() => {
-    if (!fitted.current && size.w && size.h) {
-      fitted.current = true;
-      fit();
-    }
-  }, [size, fit]);
+  const [day, setDay] = useState(() => (timeline ? asOfToDay(consoleAsOf) : SPAN_DAYS));
 
-  const zoomAt = useCallback((mx: number, my: number, f: number) => {
-    setView((v) => {
-      const k = clampK(v.k * f);
-      const r = k / v.k;
-      return { k, x: mx - (mx - v.x) * r, y: my - (my - v.y) * r };
-    });
-  }, []);
-
-  // Wheel zoom needs a non-passive listener to stop the page scrolling.
+  // The console's As-of is set from outside this graph too (the top bar, the scrubber).
   useEffect(() => {
-    const el = wrap.current;
-    if (!el) return;
-    const onWheel = (e: WheelEvent) => {
-      e.preventDefault();
-      const b = el.getBoundingClientRect();
-      zoomAt(e.clientX - b.left, e.clientY - b.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+    if (timeline) setDay(asOfToDay(consoleAsOf));
+  }, [consoleAsOf, timeline]);
+
+  const cutoff = timeline ? DAY_BASE + day * DAY_MS : Date.parse(asOf ?? "") || DAY_BASE + SPAN_DAYS * DAY_MS;
+
+  const match = useMemo(() => {
+    const s = q.trim().toLowerCase().replace(/^\$/, "");
+    if (!s) return null;
+    return new Set(graph.nodes.filter((n) => n.id.toLowerCase().includes(s) || n.label.toLowerCase().includes(s) || n.plain.toLowerCase().includes(s)).map((n) => n.id));
+  }, [q, graph.nodes]);
+
+  const shown = picture.hubs.filter((h) => field[h.node.type === "playbook" ? "playbook" : "rule"]);
+  const clusters: Omit<Cluster, "x" | "y" | "scale">[] = shown.map((h) => {
+    const rings = ringsOf(h.dots.filter((d) => d.at <= cutoff + 1000).slice(-HUB_CAP));
+    return {
+      key: h.node.id,
+      node: h.node,
+      title: shortRule(dev ? h.node.dev : h.node.plain),
+      sub: `${h.node.evidence.toLocaleString("en-US")} ${h.node.evidence === 1 ? "case" : "cases"}`,
+      signals: h.signals,
+      rings,
+      radius: (rings.length ? rings[rings.length - 1]!.r : R0) + 18,
     };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [zoomAt]);
+  });
+  const looseOpen = field.case ? picture.loose.dots.filter((d) => d.at <= cutoff + 1000) : [];
+  if (looseOpen.length) {
+    const rings = ringsOf(looseOpen);
+    clusters.push({
+      key: "__loose",
+      title: "No rule reads these yet",
+      sub: `${looseOpen.length}${picture.loose.older ? ` of ${looseOpen.length + picture.loose.older}` : ""} newest cases`,
+      signals: [],
+      rings,
+      radius: (rings.length ? rings[rings.length - 1]!.r : R0) + 18,
+    });
+  }
+  // the legend is a panel on the canvas, so the discs are laid out in the room beside it
+  const placed = layout(clusters, box.w, box.h, legend ? 244 : 0);
 
-  const local = (e: { clientX: number; clientY: number }) => {
-    const b = wrap.current!.getBoundingClientRect();
-    return { x: e.clientX - b.left, y: e.clientY - b.top };
-  };
-
-  const activate = (id: string) => {
-    const n = NODE.get(id);
-    if (!n || !visible(n)) return;
-    if (n.type === "hub") setPinned((p) => (p === id ? null : id));
-    else onOpen(n.type === "case" ? "case" : "rule", n.id);
-  };
-
-  const onDown = (e: RPointerEvent<SVGSVGElement>) => {
-    const m = local(e);
-    pointers.current.set(e.pointerId, m);
-    if (pointers.current.size === 2) {
-      const [a, b] = [...pointers.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
-      pinch.current = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k };
-      drag.current = null;
-      return;
+  const counts = useMemo(() => {
+    let cases = 0;
+    let signals = 0;
+    for (const h of picture.hubs) {
+      cases += h.dots.length;
+      signals += h.signals.length;
     }
-    const id = (e.target as Element).closest("[data-id]")?.getAttribute("data-id") ?? null;
-    drag.current = { x: m.x, y: m.y, vx: view.x, vy: view.y, moved: false, id };
-  };
-  const onMove = (e: RPointerEvent<SVGSVGElement>) => {
-    const m = local(e);
-    if (pointers.current.has(e.pointerId)) pointers.current.set(e.pointerId, m);
-    if (pinch.current && pointers.current.size === 2) {
-      const [a, b] = [...pointers.current.values()] as [{ x: number; y: number }, { x: number; y: number }];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      const target = clampK((pinch.current.k * d) / pinch.current.d);
-      zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, target / view.k);
-      return;
-    }
-    const d = drag.current;
-    if (d) {
-      const dx = m.x - d.x;
-      const dy = m.y - d.y;
-      if (!d.moved && Math.abs(dx) + Math.abs(dy) > 4) {
-        d.moved = true;
-        setPanning(true);
-        setHover(null);
-        (e.currentTarget as Element).setPointerCapture(e.pointerId);
-      }
-      if (d.moved) setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
-      return;
-    }
-    if (e.pointerType !== "mouse") return;
-    const id = (e.target as Element).closest("[data-id]")?.getAttribute("data-id") ?? null;
-    const n = id ? NODE.get(id) : null;
-    setHover(n && visible(n) ? { id: n.id, mx: m.x, my: m.y } : null);
-  };
-  const onUp = (e: RPointerEvent<SVGSVGElement>) => {
-    pointers.current.delete(e.pointerId);
-    if (pointers.current.size < 2) pinch.current = null;
-    const d = drag.current;
-    drag.current = null;
-    setPanning(false);
-    if (d && !d.moved) {
-      if (d.id) activate(d.id);
-      else setPinned(null);
-    }
-  };
+    return {
+      rules: picture.hubs.filter((h) => h.node.type === "rule").length,
+      playbooks: picture.hubs.filter((h) => h.node.type === "playbook").length,
+      cases,
+      signals,
+      waiting: picture.hubs.filter((h) => h.node.state === "review").length,
+    };
+  }, [picture]);
 
-  const onKey = (e: React.KeyboardEvent) => {
-    if ((e.target as HTMLElement).tagName === "INPUT") return;
-    if (e.key === "+" || e.key === "=") {
-      e.preventDefault();
-      zoomAt(size.w / 2, size.h / 2, 1.25);
-    } else if (e.key === "-" || e.key === "_") {
-      e.preventDefault();
-      zoomAt(size.w / 2, size.h / 2, 0.8);
-    } else if (e.key === "0") {
-      e.preventDefault();
-      fit();
-    } else if (e.key === "Escape") {
-      setPinned(null);
-      setQ("");
-    }
-  };
+  const stats = useMemo<[string, number][]>(() => {
+    const rows: [string, number][] = [["Rules", counts.rules]];
+    if (counts.playbooks) rows.push(["Playbooks", counts.playbooks]);
+    rows.push(["Cases", counts.cases], ["Signals", counts.signals], ["Waiting on you", counts.waiting]);
+    return rows;
+  }, [counts]);
 
-  // Search: centre on the first match.
-  useEffect(() => {
-    if (match && match.size) fit(match);
-  }, [match, fit]);
+  const status = useMemo(() => {
+    const proposed = picture.hubs.filter((h) => h.node.state === "review");
+    if (!proposed.length || picture.hubs.some((h) => h.node.state === "active")) return null;
+    const evidence = proposed.reduce((a, h) => a + h.node.evidence, 0);
+    return `${proposed.length === 1 ? "One proposal waits" : `${proposed.length} proposals wait`} on ${evidence.toLocaleString("en-US")} cases of evidence. Approve to arm.`;
+  }, [picture]);
 
-  const focus = hover?.id ?? pinned;
-  const near = focus ? NEIGHBOURS.get(focus) : null;
-  const lit = (id: string) => (match ? match.has(id) : !focus || id === focus || !!near?.has(id));
-  const S = (id: string) => {
-    const p = POS.get(id)!;
-    return { x: p.x * view.k + view.x, y: p.y * view.k + view.y, r: p.r };
-  };
-  const nodeOp = (n: GNode) => (n.type !== "hub" && n.day > day ? 0.05 : !types[n.type] ? 0 : lit(n.id) ? 1 : 0.14);
-
-  const hovered = hover ? NODE.get(hover.id) : null;
-  const shownRules = GRAPH_NODES.filter((n) => (n.type === "rule" || n.type === "playbook") && n.day <= day).length;
-  const shownCases = GRAPH_NODES.filter((n) => n.type === "case" && n.day <= day).length;
-  const minor = 8 * view.k;
-  const major = 64 * view.k;
-  const order: GNodeType[] = ["case", "hub", "playbook", "rule"];
-  const showCaseLabels = view.k >= 1.8;
+  const open = (node: GNode) => onOpen(node.type === "rule" || node.type === "playbook" ? "rule" : "case", node.refId ?? node.id);
+  const tip = (lines: string[], mono: string, x: number, y: number) =>
+    setHover({ lines, mono, x: Math.min(x + 14, (typeof window === "undefined" ? 1200 : window.innerWidth) - 290), y: Math.min(y + 16, (typeof window === "undefined" ? 800 : window.innerHeight) - 92) });
+  const dotTip = (dot: Dot, x: number, y: number) =>
+    tip(
+      [dot.node.plain],
+      `${dot.node.id} · ${dot.side === "against" ? "counts against" : "read by the rule"} · settled ${shortStamp(dot.at)}${dot.outcome ? ` · ${STATE_WORD[dot.outcome.state].toLowerCase()}` : ""}`,
+      x,
+      y,
+    );
+  const now = cutoff >= DAY_BASE + SPAN_DAYS * DAY_MS - 60_000;
+  const asOfLabel = now && timeline ? "now" : shortStamp(cutoff);
 
   return (
-    <div className="overflow-hidden rounded-[10px] border border-ln">
-      <div
-        ref={wrap}
-        tabIndex={0}
-        onKeyDown={onKey}
-        aria-label="Memory graph. Plus and minus zoom, 0 fits everything, drag to pan."
-        className="relative h-[calc(100vh-400px)] min-h-[480px] bg-bg outline-none focus-visible:ring-2 focus-visible:ring-check focus-visible:ring-inset"
-      >
-        {size.w ? (
-          <svg
-            width={size.w}
-            height={size.h}
-            className={`absolute inset-0 block touch-none select-none ${panning ? "cursor-grabbing" : hovered ? "cursor-pointer" : "cursor-grab"}`}
-            onPointerDown={onDown}
-            onPointerMove={onMove}
-            onPointerUp={onUp}
-            onPointerCancel={onUp}
-            onPointerLeave={() => !drag.current && setHover(null)}
-            role="img"
-            aria-label={`Memory graph as of ${dayLabel(day)}: ${shownRules} rules and playbooks, ${shownCases} cases.`}
-          >
-            <defs>
-              <pattern id="g-minor" patternUnits="userSpaceOnUse" width={minor} height={minor} x={view.x % minor} y={view.y % minor}>
-                <path d={`M ${minor} 0 L 0 0 0 ${minor}`} fill="none" stroke="var(--ln)" strokeWidth={1} opacity={0.55} />
-              </pattern>
-              <pattern id="g-major" patternUnits="userSpaceOnUse" width={major} height={major} x={view.x % major} y={view.y % major}>
-                <path d={`M ${major} 0 L 0 0 0 ${major}`} fill="none" stroke="var(--ln)" strokeWidth={1} />
-              </pattern>
-            </defs>
-            {minor >= 6 ? <rect width="100%" height="100%" fill="url(#g-minor)" /> : null}
-            <rect width="100%" height="100%" fill="url(#g-major)" />
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-surface">
+      {/* one slim toolbar; the canvas starts right under it */}
+      <div className="flex flex-none flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-ln px-3 py-2">
+        <span className="mr-1 text-[13px] font-medium text-ink">Memory graph</span>
+        <label className="flex h-7 min-w-[170px] flex-1 items-center gap-1.5 rounded-md border border-ln px-2 text-sub focus-within:border-sub">
+          <svg viewBox="0 0 16 16" aria-hidden="true" className="ico ico-14">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.5 10.5L14 14" />
+          </svg>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a rule, signal or case" aria-label="Search the memory graph" className="w-full bg-transparent text-xs text-ink outline-none placeholder:text-sub" />
+          {q ? (
+            <button type="button" aria-label="Clear search" onClick={() => setQ("")} className="text-sub hover:text-ink">
+              <svg viewBox="0 0 16 16" aria-hidden="true" className="ico ico-12">
+                <path d="M4 4l8 8M12 4l-8 8" />
+              </svg>
+            </button>
+          ) : null}
+        </label>
 
-            {GRAPH_EDGES.map((e) => {
-              const na = NODE.get(e.a)!;
-              const nb = NODE.get(e.b)!;
-              const o = Math.min(nodeOp(na), nodeOp(nb));
-              if (o <= 0) return null;
-              const hot = focus && (e.a === focus || e.b === focus);
-              const a = S(e.a);
-              const b = S(e.b);
-              return (
-                <line
-                  key={`${e.a}-${e.b}`}
-                  x1={a.x}
-                  y1={a.y}
-                  x2={b.x}
-                  y2={b.y}
-                  stroke={e.kind === "signal" ? "var(--strong)" : e.kind === "conflict" ? "var(--ink)" : "var(--sub)"}
-                  strokeWidth={hot ? 1.5 : 1}
-                  strokeDasharray={e.kind === "contradicts" ? "3 3" : e.kind === "conflict" ? "6 4" : undefined}
-                  opacity={o * (e.kind === "signal" ? 1 : e.kind === "conflict" ? 0.7 : hot ? 0.9 : 0.5)}
-                />
-              );
-            })}
+        <div className="flex items-center gap-0.5" role="group" aria-label="Show">
+          {FIELDS.filter(([f]) => f !== "playbook" || counts.playbooks > 0).map(([f, label]) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={field[f]}
+              onClick={() => setField((s) => ({ ...s, [f]: !s[f] }))}
+              className="inline-flex h-7 items-center rounded-md border border-transparent px-2 text-xs font-medium text-sub transition-colors hover:text-ink aria-pressed:border-ln aria-pressed:bg-soft aria-pressed:text-ink"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
 
-            {order.flatMap((t) =>
-              GRAPH_NODES.filter((n) => n.type === t).map((n) => {
-                const o = nodeOp(n);
-                if (o <= 0) return null;
-                const p = S(n.id);
-                const live = n.type === "hub" || n.day <= day;
-                const isFocus = focus === n.id || (match?.has(n.id) ?? false);
-                if (n.type === "hub") {
-                  const fs = Math.max(10, Math.min(12, 11 * view.k));
-                  const showText = view.k >= 0.3;
-                  const r = Math.max(p.r * view.k, showText ? (n.label.length * fs * 0.62) / 2 + 8 : 0);
+        {timeline ? <span className="font-mono text-[11px] whitespace-nowrap text-sub">as of {asOfLabel}</span> : <Dropdown label={<span className="text-sub">As of</span>} value={consoleAsOf} options={LIVE_PRESETS} onChange={setAsOf} menuLabel="As of date" />}
+      </div>
+
+      <div ref={wrap} className="relative min-h-0 flex-1 overflow-hidden">
+        <svg width={box.w} height={box.h} viewBox={`0 0 ${box.w} ${box.h}`} className="block" role="group" aria-label="Memory graph">
+          <defs>
+            <pattern id="memory-dots" width="22" height="22" patternUnits="userSpaceOnUse">
+              <circle cx="1" cy="1" r="1" fill="var(--ln)" />
+            </pattern>
+          </defs>
+          <rect width={box.w} height={box.h} fill="url(#memory-dots)" />
+
+          {placed.map((c) => {
+            const lit = !match || (c.node ? match.has(c.node.id) || c.signals.some((s) => match.has(s.id)) : false) || c.rings.some((r) => r.dots.some((d) => match.has(d.dot.node.id)));
+            const s = c.scale;
+            const dr = Math.max(2.6, DOT_R * s);
+            const hub = 17;
+            return (
+              <g key={c.key} opacity={lit ? 1 : 0.22} className="transition-opacity duration-200">
+                {/* the reads themselves, before the nodes so the dots stay clean */}
+                {c.rings.map((ring) =>
+                  ring.dots.map(({ dot, angle }) => {
+                    const a = (angle * Math.PI) / 180;
+                    const x = c.x + Math.cos(a) * ring.r * s;
+                    const y = c.y + Math.sin(a) * ring.r * s;
+                    const dim = match && !match.has(dot.node.id);
+                    return (
+                      <line
+                        key={`e-${dot.node.id}`}
+                        x1={c.x}
+                        y1={c.y}
+                        x2={x}
+                        y2={y}
+                        stroke="var(--ln)"
+                        strokeWidth="1"
+                        strokeDasharray={dot.side === "against" ? "2 3" : undefined}
+                        opacity={dim ? 0.25 : 0.7}
+                      />
+                    );
+                  }),
+                )}
+
+                {/* one faint circle per day, so the rings read as days and not as scattered dots */}
+                {c.rings.map((ring) => (
+                  <circle key={`r-${ring.day}`} cx={c.x} cy={c.y} r={ring.r * s} fill="none" stroke="var(--ln)" strokeWidth="1" strokeDasharray="1 8" opacity="0.65" />
+                ))}
+
+                {/* the newest ring says its day; every other day is a hover away */}
+                {c.rings.length ? (
+                  <text x={c.x} y={c.y - c.rings[c.rings.length - 1]!.r * s - 5} textAnchor="middle" className="fill-[color:var(--sub)] font-mono" style={{ fontSize: 8.5 }}>
+                    {c.rings[c.rings.length - 1]!.label}
+                  </text>
+                ) : null}
+
+                {/* the hub: a square for the rule, circles for the signals it reads */}
+                {c.signals.map((sig, i) => {
+                  const angle = c.signals.length === 1 ? -118 : -150 + (i * 120) / Math.max(1, c.signals.length - 1);
+                  const a = (angle * Math.PI) / 180;
+                  const r = Math.max(24, Math.min(32, R0 * s - 12));
+                  const x = c.x + Math.cos(a) * r;
+                  const y = c.y + Math.sin(a) * r;
                   return (
-                    <g key={n.id} data-id={live ? n.id : undefined} opacity={o} className="transition-opacity duration-150">
-                      <circle cx={p.x} cy={p.y} r={r} fill="var(--bg)" stroke={`var(--d${n.slot})`} strokeWidth={isFocus ? 2 : 1.25} />
-                      {showText ? (
-                        <text x={p.x} y={p.y} dy="0.35em" textAnchor="middle" fill="var(--tx)" style={{ font: `500 ${fs}px var(--font-mono)` }}>
-                          {n.label}
-                        </text>
-                      ) : null}
+                    <g key={sig.id}>
+                      <line x1={c.x} y1={c.y} x2={x} y2={y} stroke="var(--ln)" strokeWidth="1" strokeDasharray="1 3" />
+                      <circle
+                        cx={x}
+                        cy={y}
+                        r={Math.max(2.4, 3 * s)}
+                        fill="none"
+                        stroke="var(--sub)"
+                        strokeWidth="1.2"
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Open ${sig.label}`}
+                        className="cursor-pointer outline-none focus-visible:stroke-check"
+                        onMouseEnter={(e) => tip([sig.plain], sig.label, e.clientX, e.clientY)}
+                        onMouseMove={(e) => tip([sig.plain], sig.label, e.clientX, e.clientY)}
+                        onMouseLeave={() => setHover(null)}
+                        onFocus={(e) => {
+                          const b = e.currentTarget.getBoundingClientRect();
+                          tip([sig.plain], sig.label, b.right, b.top);
+                        }}
+                        onBlur={() => setHover(null)}
+                      />
                     </g>
                   );
-                }
-                const r = n.type === "case" ? Math.max(2, 3 * Math.sqrt(view.k)) : Math.max(3, p.r * Math.sqrt(view.k));
-                const f = fill(n);
-                const stroke = n.state === "paused" ? "var(--sub)" : "none";
-                const showLabel = n.type !== "case" ? view.k >= 0.4 : showCaseLabels || focus === n.id || (focus != null && near?.has(n.id) && view.k >= 1.2);
-                return (
-                  <g key={n.id} data-id={live ? n.id : undefined} opacity={o} className="transition-opacity duration-150">
-                    {isFocus ? (
-                      n.type === "playbook" ? (
-                        <rect x={p.x - r - 4} y={p.y - r - 4} width={(r + 4) * 2} height={(r + 4) * 2} rx={5} fill="none" stroke="var(--ink)" />
-                      ) : (
-                        <circle cx={p.x} cy={p.y} r={r + 4} fill="none" stroke="var(--ink)" />
-                      )
-                    ) : null}
-                    {/* generous hit area for small dots */}
-                    <circle cx={p.x} cy={p.y} r={Math.max(r, 9)} fill="transparent" />
-                    {n.type === "playbook" ? (
-                      <rect x={p.x - r} y={p.y - r} width={r * 2} height={r * 2} rx={Math.min(4, r / 2)} fill={f} stroke={stroke} strokeDasharray={n.state === "paused" ? "3 2" : undefined} />
-                    ) : (
-                      <circle cx={p.x} cy={p.y} r={r} fill={f} stroke={stroke} strokeWidth={1.25} strokeDasharray={n.state === "paused" ? "3 2" : undefined} />
-                    )}
-                    {showLabel ? (
-                      <text x={p.x + r + 6} y={p.y} dy="0.35em" fill={n.type === "case" ? "var(--sub)" : "var(--ink)"} stroke="var(--bg)" strokeWidth={3} paintOrder="stroke" strokeLinejoin="round" style={{ font: `500 ${n.type === "case" ? 11 : 12}px var(--font-mono)` }}>
-                        {labelFor(n, day, graph === SAMPLE_GRAPH)}
-                      </text>
-                    ) : null}
-                  </g>
-                );
-              }),
-            )}
-          </svg>
-        ) : null}
+                })}
 
-        {/* filters + legend, top left */}
-        <div className="absolute top-3 left-3 z-[4] flex max-w-[calc(100%-24px)] flex-col gap-2 rounded-[10px] border border-ln bg-surface p-2">
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Show node types">
-            {TYPE_LABEL.map(([t, l]) => (
-              <button
-                key={t}
-                type="button"
-                aria-pressed={types[t]}
-                onClick={() => setTypes((s) => ({ ...s, [t]: !s[t] }))}
-                className="inline-flex h-7 items-center gap-1.5 rounded-md border border-transparent px-2 text-xs font-medium text-sub transition-colors hover:text-ink aria-pressed:border-ln aria-pressed:bg-soft aria-pressed:text-ink"
-              >
-                <Swatch type={t} />
-                {l}
-              </button>
-            ))}
-            <label className="ml-1 flex h-7 items-center gap-1.5 rounded-md border border-ln px-2 text-sub focus-within:border-sub">
-              <svg viewBox="0 0 16 16" aria-hidden="true" className="ico ico-14">
-                <circle cx="7" cy="7" r="4.5" />
-                <path d="M10.5 10.5L14 14" />
-              </svg>
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Find R-14, $WIF, case_…"
-                aria-label="Search by id or name"
-                className="w-[150px] bg-transparent text-xs text-ink outline-none placeholder:text-sub"
-              />
-            </label>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-sub" aria-label="Legend">
-            <span className="inline-flex items-center gap-1.5">
-              <i className="size-2 rounded-full bg-review" />
-              Needs review
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <i className="size-2 rounded-full bg-check" />
-              Checking back
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <i className="size-2 rounded-full bg-ink" />
-              Active
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <i className="size-2 rounded-full border border-dashed border-sub" />
-              Paused
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <i className="w-3.5 border-t border-sub" />
-              supports
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <i className="w-3.5 border-t border-dashed border-sub" />
-              counts against
-            </span>
-            <span className="inline-flex items-center gap-1.5">Size = evidence</span>
-          </div>
-          {match ? (
-            <p className="px-1 text-xs text-sub" role="status">
-              {match.size ? `${match.size} match${match.size === 1 ? "" : "es"}. Esc clears.` : "No matches."}
+                <rect
+                  x={c.x - hub}
+                  y={c.y - hub}
+                  width={hub * 2}
+                  height={hub * 2}
+                  rx={8}
+                  fill="var(--soft)"
+                  stroke={c.node ? stateColor(c.node.state) : "var(--sub)"}
+                  strokeWidth={c.node?.state === "paused" ? 1 : 1.4}
+                  strokeDasharray={!c.node || c.node.state === "paused" ? "3 3" : undefined}
+                />
+                <circle cx={c.x} cy={c.y} r={4} fill={c.node ? stateColor(c.node.state) : "transparent"} stroke={c.node ? "none" : "var(--sub)"} strokeWidth="1" />
+
+                {/* the label: a rule is named by what it does, not by its handle */}
+                <text x={c.x} y={c.y + c.radius * s + 14} textAnchor="middle" className="fill-[color:var(--ink)]" style={{ fontSize: 11, fontWeight: 500 }}>
+                  {c.title}
+                </text>
+                <text x={c.x} y={c.y + c.radius * s + 25} textAnchor="middle" className="fill-[color:var(--sub)] font-mono" style={{ fontSize: 8.5 }}>
+                  {c.sub}
+                </text>
+
+                {c.node ? (
+                  <circle
+                    cx={c.x}
+                    cy={c.y}
+                    r={hub * 1.6}
+                    fill="transparent"
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`Open ${c.node.label}, ${STATE_WORD[c.node.state]}`}
+                    className="cursor-pointer outline-none focus-visible:stroke-check"
+                    onClick={() => open(c.node!)}
+                    onMouseEnter={(e) => tip([c.node!.plain], `${c.node!.label} · ${c.node!.evidence} cases`, e.clientX, e.clientY)}
+                    onMouseMove={(e) => tip([c.node!.plain], `${c.node!.label} · ${c.node!.evidence} cases`, e.clientX, e.clientY)}
+                    onMouseLeave={() => setHover(null)}
+                    onFocus={(e) => {
+                      const b = e.currentTarget.getBoundingClientRect();
+                      tip([c.node!.plain], c.node!.label, b.right, b.top);
+                    }}
+                    onBlur={() => setHover(null)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        open(c.node!);
+                      }
+                    }}
+                  />
+                ) : null}
+
+                {c.rings.map((ring) =>
+                  ring.dots.map(({ dot, angle }) => {
+                    const a = (angle * Math.PI) / 180;
+                    const x = c.x + Math.cos(a) * ring.r * s;
+                    const y = c.y + Math.sin(a) * ring.r * s;
+                    const dim = match && !match.has(dot.node.id);
+                    const ring2 = caseRing(dot);
+                    return (
+                      <g key={`d-${dot.node.id}`}>
+                        <circle cx={x} cy={y} r={dr} fill={caseFill(dot)} stroke={ring2 ?? "transparent"} strokeWidth="1.5" opacity={dim ? 0.25 : 1} />
+                        <circle
+                          cx={x}
+                          cy={y}
+                          r={dr + 5}
+                          fill="transparent"
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Open ${dot.node.label}, ${STATE_WORD[dot.node.state]}`}
+                          className="cursor-pointer outline-none focus-visible:stroke-check"
+                          onClick={() => open(dot.node)}
+                          onMouseEnter={(e) => dotTip(dot, e.clientX, e.clientY)}
+                          onMouseMove={(e) => dotTip(dot, e.clientX, e.clientY)}
+                          onMouseLeave={() => setHover(null)}
+                          onFocus={(e) => {
+                            const b = e.currentTarget.getBoundingClientRect();
+                            dotTip(dot, b.right, b.top);
+                          }}
+                          onBlur={() => setHover(null)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              open(dot.node);
+                            }
+                          }}
+                        />
+                      </g>
+                    );
+                  }),
+                )}
+              </g>
+            );
+          })}
+        </svg>
+
+        {/* the keys, floating over the canvas the way a graph tool does it */}
+        <div className="pointer-events-none absolute inset-x-0 top-2 flex flex-col items-end gap-1 px-3">
+          <p className="rounded-md bg-surface/85 px-2 py-1 font-mono text-[10px] text-sub backdrop-blur-sm">as of {now && timeline ? "now" : longStamp(cutoff)}</p>
+          {dev ? (
+            <p className="pointer-events-auto max-w-[420px] rounded-md bg-surface/85 px-2 py-1 font-mono text-[10px] break-all text-sub backdrop-blur-sm select-all">
+              GET /v1/memory/graph?as_of={asOf ?? "now"}&amp;limit={GRAPH_CASE_LIMIT}
             </p>
           ) : null}
         </div>
 
-        {/* tooltip */}
-        {hovered ? (
-          <div
-            role="tooltip"
-            className="pointer-events-none absolute z-[6] w-max max-w-[300px] rounded-md bg-ink px-2.5 py-2 text-xs leading-[18px] font-medium text-on-ink"
-            style={{
-              left: Math.min(hover!.mx + 14, size.w - 312),
-              top: hover!.my + 14 + 90 > size.h ? hover!.my - 14 - 70 : hover!.my + 14,
-            }}
-          >
-            <p>{hovered.plain}</p>
-            <p className="mt-1 font-mono font-normal opacity-70">{dev ? hovered.dev : hovered.type === "hub" ? hovered.label : hovered.id}</p>
+        <div className="absolute bottom-3 left-3 w-[236px] overflow-hidden rounded-[10px] border border-ln bg-surface/95 text-[11px] leading-4 backdrop-blur-sm">
+          <button type="button" aria-expanded={legend} aria-controls="memory-legend" onClick={() => setLegend((v) => !v)} className="flex w-full items-center justify-between px-3 py-2 text-left text-xs font-medium text-ink">
+            Legend
+            <svg viewBox="0 0 16 16" aria-hidden="true" className={`ico ico-12 text-sub transition-transform ${legend ? "rotate-180" : ""}`}>
+              <path d="M4 6.5L8 10.5l4-4" />
+            </svg>
+          </button>
+          {legend ? (
+            <div id="memory-legend" className="px-3 pb-2.5">
+              <p className="pt-1 text-[10px] font-medium tracking-wide text-sub uppercase">Statistics</p>
+              <dl className="mt-1 space-y-0.5">
+                {stats.map(([label, value]) => (
+                  <div key={label} className="flex items-baseline justify-between gap-2">
+                    <dt className="text-sub">{label}</dt>
+                    <dd className="font-mono text-[10.5px] text-ink">{value.toLocaleString("en-US")}</dd>
+                  </div>
+                ))}
+              </dl>
+
+              <p className="mt-2.5 border-t border-ln pt-2 text-[10px] font-medium tracking-wide text-sub uppercase">Connections</p>
+              <ul className="mt-1 space-y-1">
+                {[
+                  { art: <span className="block h-[1px] w-3.5 bg-sub" />, name: "Reads", says: "The rule read this case" },
+                  { art: <span className="block h-[1px] w-3.5 border-t border-dashed border-sub" />, name: "Counted against", says: "The case pushed the other way" },
+                  { art: <i className="block size-[7px] rounded-full" style={{ background: "var(--sub)", boxShadow: "0 0 0 1.5px var(--g)" }} />, name: "Won", says: "How the case turned out" },
+                  { art: <i className="block size-[7px] rounded-full" style={{ background: "var(--sub)", boxShadow: "0 0 0 1.5px var(--r)" }} />, name: "Lost", says: "How the case turned out" },
+                  { art: <i className="block size-[7px] rounded-full bg-check" />, name: "Checking back", says: "Not settled yet" },
+                ].map((row) => (
+                  <li key={row.name} className="flex items-start gap-2">
+                    <span className="mt-[6px] flex w-3.5 flex-none items-center justify-center">{row.art}</span>
+                    <span className="min-w-0">
+                      <span className="block text-ink">{row.name}</span>
+                      <span className="block text-[10px] leading-3.5 text-sub">{row.says}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+
+              <p className="mt-2.5 border-t border-ln pt-2 text-[10px] leading-3.5 text-sub">Each ring is one day of settling; the newest is on the outside.</p>
+              {status ? <p className="mt-1.5 text-ink">{status}</p> : null}
+              {note ? <p className="mt-1 text-[10px] leading-3.5 text-sub">{note}</p> : null}
+            </div>
+          ) : null}
+        </div>
+
+        {!placed.length ? (
+          <div className="absolute inset-0 grid place-items-center px-6">
+            <div className="max-w-[320px] text-center">
+              <svg viewBox="0 0 40 40" aria-hidden="true" className="mx-auto mb-3 size-8 stroke-sub" fill="none" strokeWidth="1.4">
+                <circle cx="9" cy="12" r="3" />
+                <circle cx="31" cy="9" r="3" />
+                <circle cx="20" cy="30" r="3" />
+                <path d="M11.5 13.5L18 27M22.5 28.5L29.5 11.5" />
+              </svg>
+              <p className="text-[13px] font-medium text-ink">{picture.hubs.length ? "Nothing to show at this cutoff" : "Nothing to plot yet"}</p>
+              <p className="mt-1 text-xs leading-5 text-sub">{picture.hubs.length ? "The rules and cases you are filtering out were the only ones known by then." : "A rule appears here once the cases behind it settle. Record a case and run a check-back to start the graph."}</p>
+              <Link href="/console/check-backs" className="btn mt-3 inline-flex">
+                Go to Check-backs
+              </Link>
+            </div>
           </div>
         ) : null}
 
-        {/* zoom, bottom left */}
-        <div className="absolute bottom-3 left-3 z-[4] flex h-8 items-center rounded-md border border-ln bg-surface" role="group" aria-label="Zoom">
-          <button type="button" aria-label="Zoom out" title="Zoom out · −" onClick={() => zoomAt(size.w / 2, size.h / 2, 0.8)} disabled={view.k <= MIN_K} className="grid h-full w-8 place-items-center text-sub hover:text-ink disabled:opacity-40">
-            <svg viewBox="0 0 16 16" aria-hidden="true" className="ico ico-14">
-              <path d="M3.5 8h9" />
-            </svg>
-          </button>
-          <span className="w-12 border-x border-ln text-center font-mono text-xs leading-[30px] text-ink tabular-nums" aria-live="polite" aria-label={`Zoom ${Math.round(view.k * 100)}%`}>
-            {Math.round(view.k * 100)}%
-          </span>
-          <button type="button" aria-label="Zoom in" title="Zoom in · +" onClick={() => zoomAt(size.w / 2, size.h / 2, 1.25)} disabled={view.k >= MAX_K} className="grid h-full w-8 place-items-center text-sub hover:text-ink disabled:opacity-40">
-            <svg viewBox="0 0 16 16" aria-hidden="true" className="ico ico-14">
-              <path d="M3.5 8h9M8 3.5v9" />
-            </svg>
-          </button>
-          <button type="button" aria-label="Fit all nodes" title="Fit all · 0" onClick={() => fit()} className="grid h-full w-8 place-items-center border-l border-ln text-sub hover:text-ink">
-            <svg viewBox="0 0 16 16" aria-hidden="true" className="ico ico-14">
-              <path d="M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3" />
-              <circle cx="8" cy="8" r="1.5" />
-            </svg>
-          </button>
-        </div>
-        {pinned ? (
-          <p className="absolute right-3 bottom-3 z-[4] rounded-md border border-ln bg-surface px-2 py-1.5 text-xs text-sub">
-            Showing what {NODE.get(pinned)?.label.toLowerCase().replace(/^\w/, (c) => c.toUpperCase())} feeds. Click empty space to clear.
-          </p>
+        {hover ? (
+          <div role="tooltip" className="pointer-events-none fixed z-[60] max-w-[360px] rounded-md bg-ink px-2.5 py-2 text-xs leading-[18px] font-medium text-on-ink" style={{ left: hover.x, top: hover.y }}>
+            <p>{hover.lines[0]}</p>
+            <p className="mt-1 font-mono text-[11px] leading-4 font-normal break-words opacity-70">{hover.mono}</p>
+          </div>
         ) : null}
       </div>
-      {timeline ? <Scrubber
-        day={day}
-        rules={shownRules}
-        cases={shownCases}
-        onPreview={setDay}
-        onCommit={(d) => {
-          setDay(d);
-          setAsOf(dayToAsOf(d));
-        }}
-      /> : null}
+
+      {timeline ? <Scrubber day={day} onPreview={setDay} onCommit={(d) => (setDay(d), setAsOf(dayToAsOf(d)))} /> : null}
     </div>
   );
 }
 
 /** As-of scrubber: ink past, hatched future, a handle you drag or step with the arrow keys. */
-function Scrubber({ day, rules, cases, onPreview, onCommit }: { day: number; rules: number; cases: number; onPreview: (d: number) => void; onCommit: (d: number) => void }) {
-  const trk = useRef<HTMLDivElement>(null);
-  const live = useRef(day);
-  const down = useRef(false);
+function Scrubber({ day, onPreview, onCommit }: { day: number; onPreview: (d: number) => void; onCommit: (d: number) => void }) {
+  const down = { current: false } as { current: boolean };
+  const live = { current: day } as { current: number };
   const pct = (day / SPAN_DAYS) * 100;
   const atNow = day >= SPAN_DAYS - 0.02;
-  const seek = (clientX: number) => {
-    const b = trk.current!.getBoundingClientRect();
-    const d = Math.max(0, Math.min(SPAN_DAYS, ((clientX - b.left) / b.width) * SPAN_DAYS));
-    live.current = d;
-    onPreview(d);
-  };
-  const ticks = [0, 2, 4, 6, 8, 10, 12];
   return (
-    <div className="flex min-h-[60px] items-center gap-4 border-t border-ln px-4 py-2 text-xs text-sub max-[760px]:flex-wrap">
-      <span className="w-[210px] flex-none leading-4 max-[760px]:w-auto">
-        <span className="block text-ink">
-          <Term k="as-of">As of</Term> <span className="font-mono">{atNow ? "now" : dayLabel(day)}</span>
-        </span>
-        <span className="font-mono">
-          {rules} rules · {cases} cases
-        </span>
-      </span>
+    <div className="flex min-h-[38px] flex-none items-center gap-3 border-t border-ln px-3 py-1.5 text-[11px] text-sub">
+      <span className="w-[132px] flex-none truncate font-mono leading-4">{atNow ? "now" : dayLabel(day)}</span>
       <div
-        ref={trk}
         className="relative h-2 flex-1 cursor-pointer touch-none"
         onPointerDown={(e) => {
           down.current = true;
           e.currentTarget.setPointerCapture(e.pointerId);
-          seek(e.clientX);
+          const b = e.currentTarget.getBoundingClientRect();
+          live.current = Math.max(0, Math.min(SPAN_DAYS, ((e.clientX - b.left) / b.width) * SPAN_DAYS));
+          onPreview(live.current);
         }}
-        onPointerMove={(e) => down.current && seek(e.clientX)}
+        onPointerMove={(e) => {
+          if (!down.current) return;
+          const b = e.currentTarget.getBoundingClientRect();
+          live.current = Math.max(0, Math.min(SPAN_DAYS, ((e.clientX - b.left) / b.width) * SPAN_DAYS));
+          onPreview(live.current);
+        }}
         onPointerUp={() => {
           if (!down.current) return;
           down.current = false;
@@ -629,13 +736,8 @@ function Scrubber({ day, rules, cases, onPreview, onCommit }: { day: number; rul
         }}
         onPointerCancel={() => (down.current = false)}
       >
-        <span className="absolute inset-y-0 left-0 rounded-sm bg-[color-mix(in_srgb,var(--ink)_40%,transparent)]" style={{ width: `${pct}%` }} />
-        <span className="absolute inset-y-0 right-0 rounded-sm bg-[repeating-linear-gradient(135deg,var(--sub)_0_1px,var(--soft)_1px_6px)] opacity-60" style={{ width: `${100 - pct}%` }} />
-        {ticks.map((t) => (
-          <span key={t} className={`pointer-events-none absolute top-3.5 font-mono text-[11px] leading-none whitespace-nowrap text-sub ${t === 0 ? "" : t === 12 ? "-translate-x-full" : "-translate-x-1/2"}`} style={{ left: `${(t / SPAN_DAYS) * 100}%` }}>
-            {dayShort(t)}
-          </span>
-        ))}
+        <span className="absolute inset-y-0 left-0 rounded-sm" style={{ width: `${pct}%`, background: "color-mix(in srgb, var(--ink) 40%, transparent)" }} />
+        <span className="absolute inset-y-0 right-0 rounded-sm opacity-60" style={{ width: `${100 - pct}%`, background: "repeating-linear-gradient(135deg, var(--sub) 0 1px, var(--soft) 1px 6px)" }} />
         <span
           role="slider"
           tabIndex={0}
