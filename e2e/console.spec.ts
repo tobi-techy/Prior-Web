@@ -76,8 +76,11 @@ test("check-backs joins cases with their settled readings", async ({ page }) => 
   await expectClean(page, w);
 });
 
-test("memory lists the rule lineages", async ({ page }) => {
-  const w = await open(page, "memory", (p) => p.getByText(s.truth.ruleHandles[0]!, { exact: true }).first());
+test("memory draws each rule as a node in one graph", async ({ page }) => {
+  // The page is the graph alone now: a rule is a node named for what it is and where it stands.
+  const node = new RegExp(`^Open (${s.truth.ruleHandles.map(esc).join("|")}),`);
+  const w = await open(page, "memory", (p) => p.getByRole("button", { name: node }).first());
+  await expect(page.getByRole("button", { name: /^(Open|Signal) / }).first()).toBeVisible();
   await expectClean(page, w);
 });
 
@@ -108,7 +111,7 @@ test("playground runs a real recall through the proxy", async ({ page }) => {
   const w = await open(page, "playground", (p) => p.getByRole("button", { name: "Run recall" }));
   const [res] = await Promise.all([page.waitForResponse((r) => r.url().endsWith("/api/prior/v1/recall")), page.getByRole("button", { name: "Run recall" }).click()]);
   expect(res.status()).toBe(200);
-  await expect(page.getByText(/matched this snapshot\.|No rule matched\./)).toBeVisible();
+  await expect(page.getByText(/rules? matched|no rule matched/).first()).toBeVisible();
   await expectClean(page, w);
 });
 

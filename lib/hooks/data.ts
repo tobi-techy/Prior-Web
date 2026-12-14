@@ -11,24 +11,25 @@
  */
 import { useMemo } from "react";
 import useSWRInfinite from "swr/infinite";
-import { isLive } from "@/lib/api/config";
+import { GRAPH_CASE_LIMIT, isLive } from "@/lib/api/config";
 import { mapCaseDetail, mapCase } from "@/lib/api/map/cases";
 import { mapCheckBacksJoined } from "@/lib/api/map/checkbacks";
 import { mapEval } from "@/lib/api/map/evals";
 import { mapHealth } from "@/lib/api/map/health";
 import { lastUsedByKey, mapKey, mapUsage } from "@/lib/api/map/keys";
 import { mapOverview } from "@/lib/api/map/overview";
-import { mapGraph, mapRule, ruleIndex } from "@/lib/api/map/rules";
+import { mapMemoryGraph, type MemoryGraphData } from "@/lib/api/map/memory-graph";
+import { mapRule, ruleIndex } from "@/lib/api/map/rules";
 import { mapSubject } from "@/lib/api/map/subjects";
 import { mapWhoAmI } from "@/lib/api/map/whoami";
 import { mapPriceSources } from "@/lib/api/map/adapters";
 import { mapEvalRun, mapUsageSummary } from "@/lib/api/map/usage";
-import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type OverviewRaw, type RulesRaw, type SimilarRaw, type TraceRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched, type AdaptersRaw, type EvalRunsRaw, type UsageSummaryRaw } from "@/lib/api/resources";
+import { key, type CaseSort, type CaseOrderRaw, type CasesPageRaw, type CheckBacksRaw, type EvalRaw, type HealthData, type KeysData, type MemoryGraphRaw, type OverviewRaw, type RulesRaw, type SimilarRaw, type TraceRaw, type SubjectsRaw, type WhoAmIRaw, type Fetched, type AdaptersRaw, type EvalRunsRaw, type UsageSummaryRaw } from "@/lib/api/resources";
 import { AGENTS } from "@/lib/data/agents";
 import { CASES, caseDetailFor } from "@/lib/data/cases";
 import { CHECKBACKS } from "@/lib/data/checkbacks";
 import { SAMPLE_EVAL } from "@/lib/data/evals";
-import { GRAPH_EDGES, GRAPH_NODES, type GEdge, type GNode } from "@/lib/data/graph";
+import { GRAPH_EDGES, GRAPH_NODES } from "@/lib/data/graph";
 import { KEYS } from "@/lib/data/keys";
 import { findCase } from "@/lib/data/lookup";
 import { OVERVIEW, SAMPLE_KPIS } from "@/lib/data/overview";
@@ -215,16 +216,26 @@ export function useCheckBacks(enabled = true): Resource<CheckBackLists> {
   };
 }
 
-export function useMemoryGraph(): Resource<{ nodes: GNode[]; edges: GEdge[] }> {
+const SAMPLE_MEMORY_GRAPH: MemoryGraphData = {
+  nodes: GRAPH_NODES,
+  edges: GRAPH_EDGES,
+  counts: {
+    rules: GRAPH_NODES.filter((n) => n.type === "rule" || n.type === "playbook").length,
+    cases: GRAPH_NODES.filter((n) => n.type === "case").length,
+    outcomes: GRAPH_NODES.filter((n) => n.type === "outcome").length,
+  },
+  truncated: false,
+  asOf: "",
+};
+
+/**
+ * The memory picture from GET /v1/memory/graph: the rules, evidence cases and settled outcomes the
+ * API could see at the console's as-of, so changing the scrubber really does redraw a different past.
+ */
+export function useMemoryGraph(limit = GRAPH_CASE_LIMIT): Resource<MemoryGraphData> {
   const asOf = useAsOfIso();
-  const cases = useLive<CaseOrderRaw>(isLive ? key.caseOrder(asOf) : null);
-  const rules = useRawRules();
-  const data = useMemo(() => {
-    if (!cases.data || !rules.data) return undefined;
-    return mapGraph(rules.data.data, new Map(cases.data.data.items.map((c) => [c.id, c])));
-  }, [cases.data, rules.data]);
-  if (!isLive) return sample({ nodes: GRAPH_NODES, edges: GRAPH_EDGES });
-  return { data, isSample: false, loading: cases.isLoading || rules.isLoading, error: errorText(cases.error ?? rules.error) };
+  const live = useMapped<MemoryGraphRaw, MemoryGraphData>(isLive ? key.memoryGraph(asOf, limit) : null, mapMemoryGraph);
+  return isLive ? live : sample(SAMPLE_MEMORY_GRAPH);
 }
 
 export function useSubjects(): Resource<Subject[]> {

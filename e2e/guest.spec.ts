@@ -72,7 +72,7 @@ test("a guest whose sandbox is still being built reads the demo and swaps it in 
   // The actions the spec allows work on the sandbox that replaced the demo.
   await approve(page);
   await page.goto(`${BASE}/console/memory`);
-  await expect(page.getByRole("button", { name: `Open ${PROPOSED}` })).toContainText("Active");
+  await expect(page.getByRole("button", { name: `Open ${PROPOSED}, Active` })).toBeVisible();
 });
 
 test("Keys shows a guest no keys at all, and no way to make one", async ({ page }) => {
@@ -92,7 +92,8 @@ test("Playground recalls against the guest's own sandbox", async ({ page }) => {
   const result = page.getByRole("region", { name: "Result" });
   await expect(result).toContainText("200 OK");
   await expect(result).toContainText("skip");
-  await expect(result).toContainText("matched this snapshot");
+  await expect(result).toContainText("With memory");
+  await expect(result).toContainText(/rules? matched|no rule matched/);
 });
 
 test("a guest approves a rule on their sandbox and no other guest sees it", async ({ browser }) => {
@@ -107,12 +108,12 @@ test("a guest approves a rule on their sandbox and no other guest sees it", asyn
 
   // The sandbox holds the decision: a fresh page for the same guest still reads it as active.
   await guestA.page.goto(`${BASE}/console/memory`);
-  await expect(guestA.page.getByRole("button", { name: `Open ${PROPOSED}` })).toContainText("Active");
+  await expect(guestA.page.getByRole("button", { name: `Open ${PROPOSED}, Active` })).toBeVisible();
 
   // Another guest's sandbox never saw it.
   await guestB.page.goto(`${BASE}/console/memory`);
-  await expect(guestB.page.getByRole("button", { name: `Open ${PROPOSED}` })).toContainText("Proposed");
-  await guestB.page.getByRole("button", { name: `Open ${PROPOSED}` }).click();
+  await expect(guestB.page.getByRole("button", { name: `Open ${PROPOSED}, Proposed` })).toBeVisible();
+  await guestB.page.getByRole("button", { name: `Open ${PROPOSED}, Proposed` }).click();
   await expect(guestB.page.getByRole("dialog").getByRole("button", { name: `Approve ${PROPOSED}` })).toBeVisible();
 
   await guestA.context.close();
@@ -129,11 +130,11 @@ test("the banner's Sign in link leaves the guest console for the sign-in page", 
 /** Opens the proposed rule's panel and approves it, waiting for the API's own confirmation. */
 async function approve(page: Page) {
   await page.goto(`${BASE}/console/memory`);
-  await page.getByRole("button", { name: `Open ${PROPOSED}` }).click();
+  await page.getByRole("button", { name: `Open ${PROPOSED}, Proposed` }).click();
   const panel = page.getByRole("dialog");
   await panel.getByRole("button", { name: `Approve ${PROPOSED}` }).click();
   await expect(panel.getByRole("status")).toContainText("approved. A new current version is in the record.");
-  await expect(page.getByRole("button", { name: `Open ${PROPOSED}` })).toContainText("Active");
+  await expect(page.getByRole("button", { name: `Open ${PROPOSED}, Active` })).toBeVisible();
 }
 
 test("guest mode stays inert when it is switched off", async ({ browser }: { browser: Browser }) => {

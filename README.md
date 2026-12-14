@@ -68,6 +68,14 @@ In sample mode screens show a dashed **Sample data** chip. In live mode there is
 - Each screen prefetches its data on the server (`components/data/prefetch.tsx`) with a 1.2 s budget, then SWR takes over in the browser (`lib/hooks/live.ts`, `lib/hooks/data.ts`). The first request to a server instance warms the cache for Overview, Cases and rules (`lib/api/server/warm.ts`); there is no boot hook, so this works the same on Node and on Workers.
 - Responses are validated with zod (`lib/api/schemas`) and mapped to screen types in `lib/api/map/*`.
 
+## Memory graph
+
+`/console/memory` is one graph and nothing else: filled dots are rules, squares are playbooks, rings are the signals they read, small dots are the evidence cases, and a ring inside a case is its settled outcome (green won, red lost). Size is evidence, colour is state, and the scrubber redraws the picture at an earlier as-of.
+
+- The picture comes from `GET /v1/memory/graph?as_of=&agent_id=&limit=` (`prior/api/routes/memory.py`), which draws only what existed at `as_of`: a rule before its `valid_from`, or a case and its outcome before their `known_at`, is not in the answer at all.
+- It keeps the newest `limit` cases (default 90) plus the older cases a rule still cites, and sets `truncated` when it had to leave something out; the screen prints that under the scrubber.
+- An empty graph means the agent has recorded nothing the rules can point at yet. Record a few cases (`POST /v1/cases`) or use the sample agent, let their check-backs settle, and approve a proposed rule: each recorded case adds a dot, and a settled case adds its outcome ring.
+
 ## Sign-in and tenancy
 
 With `AUTH_MODE=multi`, the console owns identity and the Prior API owns tenancy:

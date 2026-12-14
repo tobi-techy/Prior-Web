@@ -13,6 +13,7 @@ import { parseEval } from "./map/evals";
 import { parseHealth } from "./map/health";
 import { parseKeyPage, parseUsagePage } from "./map/keys";
 import { parseOverview } from "./map/overview";
+import { parseMemoryGraph } from "./map/memory-graph";
 import { parseRulePage } from "./map/rules";
 import { parseSubjectPage } from "./map/subjects";
 import { parseWhoAmI } from "./map/whoami";
@@ -26,6 +27,7 @@ import type {
   ApiEvalRun,
   ApiHealth,
   ApiKeyRow,
+  ApiMemoryGraph,
   ApiOverview,
   ApiRecall,
   ApiReplay,
@@ -76,6 +78,8 @@ export const key = {
   caseTrace: (id: string) => `caseTrace|${id}`,
   checkbacks: (status: CheckBackStatus, asOfIso: string) => `checkbacks|${status}|${asOfIso}`,
   rules: (asOfIso: string) => `rules|${asOfIso}`,
+  /** The whole memory picture the API drew at an as-of, cases capped by `limit`. */
+  memoryGraph: (asOfIso: string, limit: number) => `memoryGraph|${asOfIso}|${limit}`,
   subjects: (asOfIso: string) => `subjects|${asOfIso}`,
   evalLatest: (asOfIso: string) => `eval|${asOfIso}`,
   keys: () => "keys",
@@ -144,6 +148,8 @@ export async function fetchKey(k: string, get: Transport): Promise<Fetched<unkno
         return parseCheckBackJoinedPage(await get(`/v1/checkbacks${qs("view=joined", a ? `status=${enc(a)}` : "", asOfParam(b), `limit=${PAGE_LIMIT}`)}`));
       case "rules":
         return allPages(get, "/v1/rules", asOfParam(a), parseRulePage);
+      case "memoryGraph":
+        return parseMemoryGraph(await get(`/v1/memory/graph${qs(asOfParam(a), `limit=${enc(b)}`)}`));
       case "subjects":
         return allPages(get, "/v1/subjects", asOfParam(a), parseSubjectPage);
       case "eval":
@@ -190,6 +196,7 @@ export type CasesPageRaw = ApiCaseSummaryPage;
 export type CheckBacksRaw = ApiCheckBackJoinedPage;
 export type FullCaseRaw = ApiCase;
 export type RulesRaw = ApiRule[];
+export type MemoryGraphRaw = ApiMemoryGraph;
 export type SubjectsRaw = ApiSubject[];
 export type EvalRaw = ApiEval | null;
 export type ReplayRaw = ApiReplay;
