@@ -189,8 +189,14 @@ export const CaseSchema = z.object({
   warnings: z.array(z.string()),
   trace_id: z.string().nullable(),
   outcome: OutcomeSchema.nullable(),
-  /** Stored replay summary. Pending until the worker has audited the case. */
-  audit: z.object({ state: z.enum(["pending", "passed", "failed"]), passed: z.boolean().nullable(), violations: nnum }).optional(),
+  /**
+   * Stored replay summary. Pending until the worker has audited the case, and null in the case rows
+   * GET /overview returns for a case nothing has audited yet.
+   */
+  audit: z
+    .object({ state: z.enum(["pending", "passed", "failed"]), passed: z.boolean().nullable(), violations: nnum })
+    .nullable()
+    .optional(),
   /**
    * The stored lookahead audit. Absent until one has been recorded. The console reads this and
    * does not recompute the gate.
