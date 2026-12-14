@@ -263,6 +263,14 @@ describe("overview, evals, keys, usage, health, subjects", () => {
     expect(m.recent).toHaveLength(o.recent_decisions.length);
   });
 
+  it("overview reads a case nothing has audited yet, which the API sends as a null audit", () => {
+    const json = fixture("overview") as { recent_decisions: Record<string, unknown>[] };
+    json.recent_decisions[0]!.audit = null;
+    const o = parseOverview(json);
+    expect(o.recent_decisions[0]!.audit).toBeNull();
+    expect(mapOverview(o).recent).toHaveLength(o.recent_decisions.length);
+  });
+
   it("evals maps every arm and the held-out slice", () => {
     const e = parseEval(fixture("eval"));
     const m = mapEval(e);
