@@ -125,6 +125,48 @@ export const ReplayAuditBodySchema = z.object({
   notes: z.array(z.string()).optional(),
 });
 
+/**
+ * Execution quality (prior/services/execution_quality.py quality_out): one fill against CoinGecko's
+ * price for the minute it landed in. `pending` is a fill with no measurement stored yet.
+ */
+export const ExecutionQualitySchema = z.union([
+  z.object({ status: z.literal("pending") }),
+  z.object({
+    status: z.enum(["measured", "not_measured"]),
+    case_id: z.string(),
+    execution_version: num,
+    version: num,
+    known_at: ts,
+    source: z.string().nullable(),
+    endpoint: z.string().nullable(),
+    candle_time: ts.nullable(),
+    reference_price: nnum,
+    fill_price: nnum,
+    fill_at: ts.nullable(),
+    side: z.enum(["buy", "sell"]).nullable(),
+    qty: nnum,
+    notional_usd: nnum,
+    slippage_bps: nnum,
+    slippage_usd: nnum,
+    fees_usd: nnum,
+    total_cost_usd: nnum,
+    reason: z.string().nullable(),
+  }),
+]);
+
+/** The window summary GET /overview returns: measured fills and what they cost. */
+export const WindowQualitySchema = z.object({
+  window: z.string(),
+  fills: num,
+  measured: num,
+  not_measured: num,
+  pending: num,
+  median_slippage_bps: nnum,
+  total_slippage_usd: nnum,
+  total_fees_usd: nnum,
+  total_hidden_cost_usd: nnum,
+});
+
 export const CaseSchema = z.object({
   id: z.string(),
   agent_id: z.string(),
@@ -154,6 +196,8 @@ export const CaseSchema = z.object({
    * does not recompute the gate.
    */
   replay: ReplayAuditBodySchema.nullable().optional(),
+  /** How the fill priced against CoinGecko's minute candle. Null without a fill; absent on older responses. */
+  execution_quality: ExecutionQualitySchema.nullable().optional(),
 });
 export const CasePageSchema = pageOf(CaseSchema);
 export const CheckBackPageSchema = pageOf(CheckBackSchema);
@@ -263,6 +307,8 @@ export const OverviewSchema = z.object({
   needs_input: z.array(z.string()),
   changes: z.array(z.string()),
   recent_decisions: z.array(CaseSchema),
+  /** Fills in the window and what they cost. Absent on responses from before Step 1 landed. */
+  execution_quality: WindowQualitySchema.nullable().optional(),
 });
 
 /* /rules (lineage view) and /memory (one row per version) */
@@ -437,6 +483,8 @@ export const TraceSchema = z.object({
 
 export type ApiHealth = z.infer<typeof HealthSchema>;
 export type ApiCase = z.infer<typeof CaseSchema>;
+export type ApiExecutionQuality = z.infer<typeof ExecutionQualitySchema>;
+export type ApiWindowQuality = z.infer<typeof WindowQualitySchema>;
 export type ApiCheckBack = z.infer<typeof CheckBackSchema>;
 export type ApiOverview = z.infer<typeof OverviewSchema>;
 export type ApiRule = z.infer<typeof RuleSchema>;

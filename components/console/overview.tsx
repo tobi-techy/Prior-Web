@@ -4,20 +4,21 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSWRConfig } from "swr";
 import { Coin } from "@/components/ui/coin";
+import { CoinGeckoAttribution } from "@/components/ui/coingecko-attribution";
 import { Icon } from "@/components/ui/icon";
 import { Tabs } from "@/components/ui/tabs";
 import { Gate } from "@/components/data/screen-state";
 import { priorClient } from "@/lib/api/client";
 import { isLive, PAGE_LIMIT } from "@/lib/api/config";
 import { PriorApiError } from "@/lib/api/errors";
-import { signedPct } from "@/lib/api/map/common";
+import { money, signedPct } from "@/lib/api/map/common";
 import { OVERVIEW_SAMPLE_CASES, SAMPLE_NOW, sampleChecks } from "@/lib/data/overview-sample";
 import { useAgentName, useCases, useCheckBacks, useEvalReport, useHealth, useOverview, useRules } from "@/lib/hooks/data";
 import { evidenceSentence, summariseEvidence, type EvidenceSummary } from "@/lib/overview-evidence";
 import { RANGE_MS, RANGE_WORDS, buildModel, checkIndex, toTimelineCase, watDm, watHm, type Bucket, type OverviewModel, type TimelineCase } from "@/lib/overview/derive";
 import { useConsole } from "@/lib/state/console-context";
 import { asOfToIso, relative } from "@/lib/time";
-import type { CheckBack, HealthStatus, OverviewData, OverviewRange, Resource, Rule } from "@/lib/types";
+import type { CheckBack, HealthStatus, OverviewData, OverviewRange, Resource, Rule, WindowExecutionQuality } from "@/lib/types";
 import { DecisionTimeline, HATCH } from "./overview-timeline";
 import { useDismiss } from "./use-dismiss";
 
@@ -472,6 +473,42 @@ function OutcomesCard({ b, m }: { b: Bundle; m: OverviewModel }) {
 
 const WAFFLE_MAX = 300;
 
+/** The fill cost the window hides: slippage against CoinGecko's minute candle, plus the fees paid. */
+function ExecutionCostCard({ q }: { q: WindowExecutionQuality | null | undefined }) {
+  if (!q || !q.fills) return null;
+  const waiting = q.pending + q.notMeasured;
+  const measured = q.measured;
+  return (
+    <section aria-label="Execution cost" className={`${card} p-6 max-[640px]:p-4`}>
+      <div className="flex items-baseline justify-between gap-3">
+        <h2 className="text-base leading-6 font-semibold tracking-[-0.2px] text-ink">Execution cost</h2>
+        <span className="text-sub">Last 7 days</span>
+      </div>
+      <dl className="mt-4 grid grid-cols-2 gap-y-5">
+        <div className="min-w-0 border-ln pr-5">
+          <dt className="text-sub">Median slippage</dt>
+          <dd className="mt-1 text-2xl leading-8 font-semibold tracking-[-0.5px] text-ink tabular-nums">
+            {q.medianSlippageBps == null ? "—" : `${q.medianSlippageBps > 0 ? "+" : q.medianSlippageBps < 0 ? "−" : ""}${Math.abs(q.medianSlippageBps).toFixed(1)} bps`}
+          </dd>
+          <dd className="mt-0.5 font-mono text-[11px] leading-4 text-sub">fill vs the minute&apos;s close</dd>
+        </div>
+        <div className="min-w-0 border-l border-ln pl-5">
+          <dt className="text-sub">Hidden cost</dt>
+          <dd className="mt-1 text-2xl leading-8 font-semibold tracking-[-0.5px] text-ink tabular-nums">{q.totalHiddenCostUsd == null ? "—" : money(q.totalHiddenCostUsd)}</dd>
+          <dd className="mt-0.5 font-mono text-[11px] leading-4 text-sub">slippage + fees</dd>
+        </div>
+      </dl>
+      <p className="mt-4 text-sub">
+        <span className="font-mono text-ink">{fmt(measured)}</span> of <span className="font-mono">{fmt(q.fills)}</span> fills measured
+        {waiting ? ` · ${fmt(waiting)} waiting on a candle` : ""}
+      </p>
+      <p className="mt-2 text-[11px] leading-4 text-sub">
+        <CoinGeckoAttribution />
+      </p>
+    </section>
+  );
+}
+
 function MemoryCard({ b, m, evidence }: { b: Bundle; m: OverviewModel; evidence: EvidenceSummary }) {
   const { openPanel } = useConsole();
   const order: Bucket[] = ["win", "loss", "skip", "pending"];
@@ -553,6 +590,8 @@ function MemoryCard({ b, m, evidence }: { b: Bundle; m: OverviewModel; evidence:
 
 function OverviewView({ b, range, setRange }: { b: Bundle; range: OverviewRange; setRange: (r: OverviewRange) => void }) {
   const { openPanel, setAskOpen } = useConsole();
+  // The fill-cost card is always the last 7 days, whatever window the timeline is on.
+  const week = useOverview("7d");
   const agent = useAgentName();
   const health = useHealth();
   const rules = useRules();
@@ -620,6 +659,7 @@ function OverviewView({ b, range, setRange }: { b: Bundle; range: OverviewRange;
         <ActivityCard b={b} m={m} rules={rules.data ?? []} checkbacks={cbs.data?.all ?? []} />
         <div className="flex min-w-0 flex-col gap-6">
           <OutcomesCard b={b} m={m} />
+          <ExecutionCostCard q={week.data?.executionQuality} />
           <MemoryCard b={b} m={m} evidence={evidence} />
         </div>
       </div>

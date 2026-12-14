@@ -1,6 +1,7 @@
 import { OverviewSchema, type ApiOverview } from "../schemas";
 import { coinKey, count, decisionOf, excessReturnOf, money, outcomeOf, settledOutcome, signedPct } from "./common";
 import { watDay, watDayTime, watTime } from "@/lib/time";
+import { mapWindowQuality } from "./quality";
 import type { OverviewData, OverviewRange } from "@/lib/types";
 
 export const parseOverview = (json: unknown) => OverviewSchema.parse(json);
@@ -74,5 +75,6 @@ export function mapOverview(o: ApiOverview): OverviewData {
       };
     }),
     totalDecisions: m.trades_taken.value + m.trades_skipped.value,
+    executionQuality: mapWindowQuality(o.execution_quality),
   };
 }

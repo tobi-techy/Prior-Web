@@ -105,6 +105,8 @@ export interface CaseDetail {
   json: Record<string, unknown>;
   /** On-chain proof of the execution: tx signature, explorer link, fill numbers. Absent in sample mode. */
   proof?: ExecutionProof | null;
+  /** How this fill priced against CoinGecko's minute candle. Null without a fill, absent in sample mode. */
+  executionQuality?: ExecutionQuality | null;
   /** ISO instant the agent decided. Drives the replay log's times. */
   decidedAt?: string;
   /** What the agent decided and on which token, for the replay log's Decide row. */
@@ -114,6 +116,40 @@ export interface CaseDetail {
   checkBacks?: CaseCheckBack[];
   /** Rules or playbooks this case produced once it settled. */
   learned?: { id: string; kind: "rule" | "playbook" }[];
+}
+
+/** One fill measured against CoinGecko's price for the minute it landed in. */
+export type ExecutionQuality =
+  | { status: "pending" }
+  | {
+      /** "measured" carries the numbers; "not_measured" carries only the reason. */
+      status: "measured" | "not_measured";
+      source: string | null;
+      endpoint: string | null;
+      candleTime: string | null;
+      knownAt: string;
+      referencePrice: number | null;
+      fillPrice: number | null;
+      slippageBps: number | null;
+      slippageUsd: number | null;
+      feesUsd: number | null;
+      totalCostUsd: number | null;
+      notionalUsd: number | null;
+      side: "buy" | "sell" | null;
+      reason: string | null;
+    };
+
+/** What the fills in an overview window cost, from the measured ones only. */
+export interface WindowExecutionQuality {
+  window: string;
+  fills: number;
+  measured: number;
+  notMeasured: number;
+  pending: number;
+  medianSlippageBps: number | null;
+  totalSlippageUsd: number | null;
+  totalFeesUsd: number | null;
+  totalHiddenCostUsd: number | null;
 }
 
 export interface CaseCheckBack {
@@ -348,6 +384,8 @@ export interface OverviewData {
   changes: { label: string; text: string }[];
   recent: { id?: string; coin: string; token: string; decision: Decision | "Skipped" | "Bought"; rule: string | null; result: string; tone: "g" | "r" | "b" | ""; time: string }[];
   totalDecisions: number;
+  /** What the window's fills cost against CoinGecko's minute candles. Absent in sample mode. */
+  executionQuality?: WindowExecutionQuality | null;
 }
 
 /** What a screen hook returns. data is undefined only in live mode before the first answer or after a failure. */
