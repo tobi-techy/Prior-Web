@@ -20,7 +20,7 @@ export function PageHeader({ title, sub, preview, children }: { title: string; s
   );
 }
 
-/** Centres console content at 1200px. */
+/** The console's content column: the full width of the view, so tables get every pixel. */
 export function Page({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`stagger mx-auto w-full max-w-[1200px] ${className}`}>{children}</div>;
+  return <div className={`stagger w-full ${className}`}>{children}</div>;
 }

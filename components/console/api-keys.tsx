@@ -125,7 +125,7 @@ function ApiKeysView({ data }: { data: ApiKey[] }) {
   };
 
   return (
-    <div className="stagger mx-auto w-full max-w-[1200px]">
+    <div className="stagger w-full">
       <div className="mt-2 mb-6 flex items-center gap-4 border-b border-ln pb-5">
         <p className="h min-w-0 truncate">
           {keys.length} keys, {active.length} active. Last used {isLive ? (lastDay ?? "never") : relMinutes(last)}.

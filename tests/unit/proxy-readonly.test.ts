@@ -18,7 +18,7 @@ async function load() {
   return import("@/lib/api/proxy/handle");
 }
 
-const { policyFor, singleModeAllows, writesEnabled } = await import("@/lib/api/proxy/policy");
+const { consoleWrites, policyFor, singleModeAllows, writesEnabled } = await import("@/lib/api/proxy/policy");
 
 const req = (path: string, init?: RequestInit) => new Request(`http://console.test/api/prior${path}`, init);
 const segs = (path: string) => path.split("?")[0]!.split("/").filter(Boolean);
@@ -106,5 +106,21 @@ describe("single-mode console proxy", () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(`${API}/v1/keys/key_1/revoke`);
     expect(new Headers(calls[0]!.init.headers).get("authorization")).toBe(`Bearer ${KEY}`);
+  });
+});
+
+describe("console write controls", () => {
+  it("are on for a signed in dev in multi mode, whose own key decides by scope", async () => {
+    expect(consoleWrites({ multi: true, signedIn: true })).toBe(true);
+  });
+
+  it("stay off for a guest in multi mode", async () => {
+    expect(consoleWrites({ multi: true, signedIn: false })).toBe(false);
+  });
+
+  it("follow CONSOLE_ALLOW_WRITES in single mode, where one deployment key serves everyone", async () => {
+    expect(consoleWrites({ multi: false, signedIn: false })).toBe(false);
+    vi.stubEnv("CONSOLE_ALLOW_WRITES", "1");
+    expect(consoleWrites({ multi: false, signedIn: false })).toBe(true);
   });
 });

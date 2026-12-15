@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Gate } from "@/components/data/screen-state";
 import { useViewScroller, VirtualRows } from "@/components/data/virtual-rows";
 import { OpBadge, type OpTone } from "@/components/ui/badge";
@@ -11,10 +11,11 @@ import { LinkRow, OpTable } from "@/components/ui/table";
 import { Tabs } from "@/components/ui/tabs";
 import { Term } from "@/components/ui/term";
 import { OUTCOME_HELP, OUTCOME_PLAIN } from "@/lib/data/checkbacks";
-import { pctS, usd } from "@/lib/evidence";
+import { pctS, price, usd } from "@/lib/evidence";
 import { useCheckBacks, type CheckBackLists } from "@/lib/hooks/data";
 import { useConsole } from "@/lib/state/console-context";
 import type { CheckBack, CheckBackOutcome, Decision, TradeVenue } from "@/lib/types";
+import { relative } from "@/lib/time";
 import { useViewMode } from "@/lib/view-mode";
 import { Dropdown } from "./dropdown";
 import { Page, PageHeader } from "./page-header";
@@ -41,6 +42,15 @@ export function decidedShort(c: CheckBack, dev: boolean) {
 }
 
 const verbFor = (d: Decision) => (d === "Skip" ? "Skipped" : d === "Sized down" ? "Bought less" : "Bought");
+
+/**
+ * Effects under a dollar keep their cents; rounding them to "$0" hides the only thing they say.
+ * Below half a cent there is no dollar story to tell, so the cell says so instead of "−$0.00".
+ */
+const effect = (n: number) => {
+  if (Math.abs(n) < 0.005) return "—";
+  return Math.abs(n) < 1 ? `${n < 0 ? "−" : "+"}$${Math.abs(n).toFixed(2)}` : usd(n);
+};
 
 /** Check-backs: Prior revisits every trade, skips included, and settles it against SOL. */
 export function CheckBacks() {
@@ -171,8 +181,10 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
             <th className="n">
               <Term k="horizon">Horizon</Term>
             </th>
-            <th className="max-[1100px]:hidden">Progress</th>
+            <th className="max-[1200px]:hidden">Progress</th>
             <th className="n">Due</th>
+            <th className="n max-[1500px]:hidden">Price</th>
+            <th className="n max-[1500px]:hidden">Move</th>
             <th className="n">
               <Term k="excess" align="right">
                 vs SOL
@@ -184,7 +196,7 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
           </tr>
         </thead>
         <tbody>
-          <VirtualRows rows={rows} scrollRef={scroller} rowHeight={58} cols={9} render={(c) => (
+          <VirtualRows rows={rows} scrollRef={scroller} rowHeight={58} cols={11} render={(c) => (
             <LinkRow key={c.id} onOpen={() => openPanel("checkback", c.id)} aria-label={`Open ${c.token} check-back`}>
               <td>
                 <span className="flex items-center gap-2.5">
@@ -199,24 +211,45 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
               </td>
               <td>
                 <span className="text-ink">{verbFor(c.decision)}</span>
-                <small className={`block text-xs leading-4 text-sub ${dev ? "font-mono" : ""}`}>by {decidedShort(c, dev)}</small>
+                <small className={`cut text-xs leading-4 text-sub ${dev ? "font-mono" : ""}`} style={{ "--cut": "180px" } as CSSProperties} title={c.decidedBy.handle}>
+                  by {decidedShort(c, dev)}
+                </small>
               </td>
               <td className="n">{c.horizon}</td>
-              <td className="max-[1100px]:hidden">
+              <td className="max-[1200px]:hidden">
                 <span className="mr-2 inline-block h-1 w-[64px] overflow-hidden rounded-sm bg-ln align-middle">
                   <i className={`block h-full ${c.status === "Overdue" ? "bg-warn" : c.status === "Settled" ? "bg-sub" : "bg-check"}`} style={{ width: `${c.progress}%` }} />
                 </span>
                 <span className="font-mono text-xs">{c.progress}%</span>
-                {c.source ? <small className="block font-mono text-[11px] leading-3 text-sub">via {c.source}</small> : null}
+                {c.source ? (
+                  <small className="cut font-mono text-[11px] leading-3 text-sub" style={{ "--cut": "140px" } as CSSProperties} title={c.source}>
+                    via {c.source}
+                  </small>
+                ) : null}
               </td>
               <td className={`n ${c.status === "Overdue" ? "text-warn" : ""}`}>
                 {c.due}
                 {c.attempts ? (
-                  <small className="block text-[11px] leading-3 text-sub">
+                  <small className="cut text-[11px] leading-3 text-sub" style={{ "--cut": "150px" } as CSSProperties} title={`${c.attempts} ${c.attempts === 1 ? "attempt" : "attempts"}${c.nextRetryAt ? `, next retry ${relative(c.nextRetryAt)}` : ""}`}>
                     {c.attempts} {c.attempts === 1 ? "attempt" : "attempts"}
-                    {c.nextRetryAt ? ` · retry ${c.nextRetryAt.replace(/^\w+ \d+ \w+ /, "")}` : ""}
+                    {c.nextRetryAt ? ` · retry ${relative(c.nextRetryAt)}` : ""}
                   </small>
                 ) : null}
+                {c.lastError ? (
+                  <small className="cut text-[11px] leading-3 text-loss" style={{ "--cut": "150px" } as CSSProperties} title={c.lastError}>
+                    {c.lastError}
+                  </small>
+                ) : null}
+              </td>
+              <td className="n max-[1500px]:hidden">
+                <span className="text-ink">{price(c.price.decision)}</span>
+                <small className="block font-mono text-[11px] leading-3 text-sub">→ {price(c.price.settle ?? c.price.now)}</small>
+              </td>
+              <td className="n max-[1500px]:hidden">
+                <span className={c.tokenMovePct == null ? "text-sub" : c.tokenMovePct >= 0 ? "text-win" : "text-loss"}>
+                  {c.tokenMovePct == null ? "—" : pctS(c.tokenMovePct)}
+                </span>
+                <small className="block font-mono text-[11px] leading-3 text-sub">SOL {c.solMovePct == null ? "—" : pctS(c.solMovePct)}</small>
               </td>
               <td className="n">
                 <span className={c.status === "Settled" ? "text-ink" : "text-sub"}>{c.excessPct == null ? "—" : pctS(c.excessPct)}</span>
@@ -225,7 +258,7 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
               <td>
                 <CheckBackBadge c={c} />
               </td>
-              <td className={`n ${c.status !== "Settled" || c.effectUsd == null ? "text-sub" : c.effectUsd > 0 ? "text-win" : c.effectUsd < 0 ? "text-loss" : ""}`}>{c.effectUsd == null ? "—" : usd(c.effectUsd)}</td>
+              <td className={`n ${c.status !== "Settled" || c.effectUsd == null ? "text-sub" : c.effectUsd > 0 ? "text-win" : c.effectUsd < 0 ? "text-loss" : ""}`}>{c.effectUsd == null ? "—" : effect(c.effectUsd)}</td>
               <td className="w-8 text-right text-sub">
                 <Icon name="right" />
               </td>
@@ -233,7 +266,7 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
           )} />
           {!rows.length ? (
             <tr>
-              <td colSpan={9} className="py-8 text-center text-sub">
+              <td colSpan={11} className="py-8 text-center text-sub">
                 {filtered
                   ? "No check-backs match these filters."
                   : f === "pending"
