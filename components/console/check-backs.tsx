@@ -211,7 +211,7 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
               </td>
               <td>
                 <span className="text-ink">{verbFor(c.decision)}</span>
-                <small className={`cut text-xs leading-4 text-sub ${dev ? "font-mono" : ""}`} style={{ "--cut": "180px" } as CSSProperties} title={dev ? c.decidedBy.handle : undefined}>
+                <small className={`cut text-xs leading-4 text-sub ${dev ? "font-mono" : ""}`} style={{ "--cut": "180px" } as CSSProperties} title={c.decidedBy.handle}>
                   by {decidedShort(c, dev)}
                 </small>
               </td>
@@ -234,7 +234,8 @@ function CheckBacksView({ lists }: { lists: CheckBackLists }) {
                     {c.attempts} {c.attempts === 1 ? "attempt" : "attempts"}
                     {c.nextRetryAt ? ` · retry ${relative(c.nextRetryAt)}` : ""}
                   </small>
-                ) : c.lastError ? (
+                ) : null}
+                {c.lastError ? (
                   <small className="cut text-[11px] leading-3 text-loss" style={{ "--cut": "150px" } as CSSProperties} title={c.lastError}>
                     {c.lastError}
                   </small>

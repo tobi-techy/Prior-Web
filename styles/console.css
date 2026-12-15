@@ -396,6 +396,10 @@
   .tb tbody tr:first-child td {
     border-top: 0;
   }
+  /* In a right-aligned column the truncated box hugs the cell's edge, or it lines up with nothing. */
+  .tb .n .cut {
+    margin-left: auto;
+  }
   .tb .n {
     text-align: right;
     font-family: var(--font-mono);

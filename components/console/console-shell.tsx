@@ -88,7 +88,7 @@ function Frame({ children, user, agents, activeAgentId, guestWarming }: { childr
         <AsOfBar />
         <div id="view" className={`min-h-0 flex-1 overflow-auto px-8 pt-6 pb-8 max-[640px]:px-3 max-[640px]:py-4 ${apiOpen ? "pb-[240px]" : ""}`}>
           {children}
-          <footer className="mx-auto mt-10 flex w-full max-w-[1200px] justify-end">
+          <footer className="mt-10 flex w-full justify-end">
             <CoinGeckoAttribution />
           </footer>
         </div>

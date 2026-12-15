@@ -48,7 +48,7 @@ function MemoryView({ rules }: { rules: Rule[] }) {
     // Bleed into the shell's padding so the graph is the view, not a card inside it.
     <div className="-mx-8 -mt-6 -mb-8 flex h-[calc(100%+56px)] min-h-[480px] min-w-0 flex-col max-[640px]:-mx-3 max-[640px]:-mt-4 max-[640px]:-mb-4 max-[640px]:h-[calc(100%+32px)]">
       <GraphView onOpen={(kind, id) => openPanel(kind, id)} />
-      <div className="mx-auto w-full max-w-[1200px] px-8 pt-6 max-[640px]:px-3">
+      <div className="w-full px-8 pt-6 max-[640px]:px-3">
         <HygieneNotice hygiene={hygiene} onOpen={(id) => openPanel("rule", id)} />
       </div>
     </div>
