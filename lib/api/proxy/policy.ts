@@ -93,3 +93,13 @@ export function singleModeAllows(method: string, path: string, writes: boolean):
 export function writesEnabled(): boolean {
   return /^(1|true|yes|on)$/i.test((process.env.CONSOLE_ALLOW_WRITES ?? "").trim());
 }
+
+/**
+ * Whether the console shows its write controls: create and revoke a key, approve a rule, replay a case.
+ * Multi mode calls the API as the signed-in user, whose session key carries the scopes, so a signed in
+ * dev mints keys and a guest never reaches a write. Single mode calls with one deployment key, so it
+ * stays read only until the deployment opts in with CONSOLE_ALLOW_WRITES.
+ */
+export function consoleWrites(q: { multi: boolean; signedIn: boolean }): boolean {
+  return q.multi ? q.signedIn : writesEnabled();
+}
