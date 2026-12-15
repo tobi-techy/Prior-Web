@@ -10,7 +10,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { API_BASE } from "@/lib/api/config";
 import { Term } from "@/components/ui/term";
 import { OUTCOME_HELP } from "@/lib/data/checkbacks";
-import { pctS, usd } from "@/lib/evidence";
+import { pctS, price, usd } from "@/lib/evidence";
 import type { CheckBack } from "@/lib/types";
 import { useViewMode } from "@/lib/view-mode";
 import { CheckBackBadge } from "./check-backs";
@@ -18,7 +18,6 @@ import { ViewModeToggle } from "./view-mode-toggle";
 
 type Tab = "overview" | "check" | "settle" | "api";
 
-const price = (n: number | null) => (n == null ? "—" : n >= 100 ? `$${n.toFixed(2)}` : n >= 1 ? `$${n.toFixed(3)}` : `$${n.toPrecision(3)}`);
 const pctOr = (n: number | null) => (n == null ? "—" : pctS(n));
 
 function Section({ label, children, className = "" }: { label: ReactNode; children: ReactNode; className?: string }) {

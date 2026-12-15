@@ -604,7 +604,7 @@ function OverviewView({ b, range, setRange }: { b: Bundle; range: OverviewRange;
   const last = m.lastDecisionMs;
 
   return (
-    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 pt-2 text-sm leading-5 tracking-[-0.1px] text-ink">
+    <div className="flex w-full flex-col gap-6 pt-2 text-sm leading-5 tracking-[-0.1px] text-ink">
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="min-w-0 flex-1 basis-[520px]">
           <p className="mb-2 text-xs font-medium text-sub">Overview</p>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Gate } from "@/components/data/screen-state";
 import { isLive } from "@/lib/api/config";
 import { OpBadge } from "@/components/ui/badge";
@@ -69,7 +69,9 @@ function SubjectsView({ data }: { data: Subject[] }) {
                 </span>
               </td>
               <td className="max-[900px]:hidden">
-                <span className="font-mono text-xs">{s.address}</span>
+                <span className="cut font-mono text-xs" style={{ "--cut": "160px" } as CSSProperties} title={s.address}>
+                  {s.address}
+                </span>
               </td>
               <td className="n">{s.cases}</td>
               <td className="n">{s.winRate}%</td>
